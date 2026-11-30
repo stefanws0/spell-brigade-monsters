@@ -26,7 +26,7 @@ internal static class HopDriver
         public int Number;
         public float CheckAt = -1f;
         public int Tries;
-        public string How = "";
+        public Vector3 From;
     }
 
     private static readonly Dictionary<IntPtr, Hopper> Hoppers = new();
@@ -129,7 +129,7 @@ internal static class HopDriver
         h.Leaping = true;
         h.Locked = h.Landed = false;
         h.Tries = 0;
-        h.How = "";
+        h.From = nav.GetNavigatorPosition();
         h.Start = clip;
         h.Target = target;
         h.Number = ++_leaps;
@@ -141,53 +141,32 @@ internal static class HopDriver
     private static void Continue(Hopper h, double t, float now)
     {
         double u = (t - h.Start) / HopMotion.LeapSeconds;
-        if (u < HopMotion.LeapLand) return;
         var nav = h.Nav;
+        if (u >= HopMotion.Leap.PushStart)
+        {
+            // carry the navigator along the leap with the controller's Move, in steps, the way knockback moves a
+            // mob while its movement is locked (self-test rounds 2-4: Warp and setting the transform do not stick;
+            // Move does, but only part of a long move per call)
+            var want = Vector3.Lerp(h.From, h.Target, HopMotion.Leap.Progress((float)u));
+            for (int i = 0; i < 6; i++)
+            {
+                var at = nav.GetNavigatorPosition();
+                var d = want - at;
+                d.y = 0f;
+                if (d.magnitude < 0.05f) break;
+                nav.Move(Vector3.ClampMagnitude(d, 1f));
+                h.Tries++;
+                var moved = nav.GetNavigatorPosition() - at;
+                moved.y = 0f;
+                if (moved.magnitude < 0.001f) break; // blocked this frame
+            }
+        }
+
+        if (u < 0.9) return; // locked through the landing slide
         var miss = nav.GetNavigatorPosition() - h.Target;
         miss.y = 0f;
-        // put down while still locked, the way the game's own knockback moves a mob (Lock, Move, Unlock); self-test
-        // rounds 2 and 3 showed a NavMeshAgent.Warp does not stick (the agent stayed near the take-off spot)
-        if (miss.magnitude > 0.5f && h.Tries < 8)
-        {
-            if (h.Tries == 0 && (h.Number <= 3 || KitSelfTest.Active)) Diagnose(h, "before");
-            h.How = PutDown(h, h.Tries);
-            h.Tries++;
-            return;
-        }
-
-        if (u < 0.9 && miss.magnitude > 0.5f) return;
-        if (u < 0.9) return; // stay locked through the landing slide
         h.Leaping = false;
         Unlock(h);
-        h.NextLeapAt = now + NextCooldown();
-        if (h.Number <= 3 || KitSelfTest.Active)
-        {
-            ModLog.Info($"Leap {h.Number}: put down with {h.How} in {h.Tries} tries, agent {miss.magnitude:0.00} m from the landing spot.");
-            if (miss.magnitude > 0.5f) Diagnose(h, "after");
-        }
-
-        h.CheckAt = now + 0.5f;
-    }
-
-    /// <summary>Moves the navigator (the host's pathfinding agent the Leapling follows) onto the landing spot.</summary>
-    private static string PutDown(Hopper h, int attempt)
-    {
-        var nav = h.Nav;
-        string how;
-        if (attempt < 4)
-        {
-            nav.Move(h.Target - nav.GetNavigatorPosition()); // what knockback uses
-            how = "EnemyNavigationController.Move";
-        }
-        else
-        {
-            var go = nav.GetNavigator()?.GetGameObject();
-            var agent = go != null ? go.GetComponent<NavMeshAgent>() : null;
-            if (agent != null && agent.enabled && agent.isOnNavMesh) how = agent.Warp(h.Target) ? "Warp" : "Warp(refused)";
-            else how = "none (no active agent)";
-            if (go != null) go.transform.position = h.Target;
-        }
-
         try
         {
             nav.AddMovementSnapshotsForImmediateMovement();
@@ -197,7 +176,14 @@ internal static class HopDriver
             ModLog.ErrorThrottled("leap-snap", ex, Time.realtimeSinceStartup);
         }
 
-        return how;
+        h.NextLeapAt = now + NextCooldown();
+        if (h.Number <= 3 || KitSelfTest.Active)
+        {
+            ModLog.Info($"Leap {h.Number}: carried with {h.Tries} Move calls, agent {miss.magnitude:0.00} m from the landing spot.");
+            if (miss.magnitude > 0.5f) Diagnose(h, "after");
+        }
+
+        h.CheckAt = now + 0.5f;
     }
 
     private static void Diagnose(Hopper h, string when)
