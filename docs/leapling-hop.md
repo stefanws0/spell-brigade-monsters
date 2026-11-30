@@ -11,6 +11,11 @@ The hop loop (`tools/anim/leapling.py`) follows the four phases described in fro
 4. **Landing** ("hands, belly, feet"): the forelimbs touch first and absorb the impact, the belly settles, the hind
    feet slap down under the body, and the body tips back up into the next crouch.
 
+Rig: the Meshy auto-rig of this very mesh (`assets/source/leapling/Leapling_skin.npz`, made by
+`tools/anim/import_skin.py` from the rigged GLB; same 854 vertices in the same order). Each leg is rigid thigh / shin /
+foot (upper arm / forearm / hand in front), posed with two-bone IK, so the legs fold and unfold instead of stretching.
+Planted feet stay flat; in the air the hind feet point straight on from the shin, then fold back before landing.
+
 Timing in the loop: 0.7 s (28 frames at 40 fps); take-off 0.20-0.30, airborne 0.30-0.76, landing 0.76-0.82.
 In the air the legs trail behind instead of dangling, and the body pitches up at take-off and down at landing.
 

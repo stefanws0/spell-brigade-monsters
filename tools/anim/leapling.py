@@ -18,6 +18,7 @@ the planted feet slip less.
 Unity space: Y up, +Z = front, X = right.
 """
 import math
+import os
 
 import numpy as np
 
@@ -67,8 +68,8 @@ BODY_ROLL = Curve([(0.0, 0.0), (0.3, 1.5), (0.55, 0.0), (0.8, -1.0)])  # a littl
 
 # ---------------------------------------------------------------- feet
 FRONT_PLANT = Curve([(0.0, 1.0), (0.205, 1.0), (0.245, 0.0), (0.715, 0.0), (0.755, 1.0)], tension=0.4)
-BACK_PLANT = Curve([(0.0, 1.0), (0.29, 1.0), (0.32, 0.0), (0.78, 0.0), (0.815, 1.0)], tension=0.4)
-BACK_EXT = Curve([(0.0, 1.0), (0.31, 1.0), (0.50, 1.0), (0.70, 0.0), (0.80, 0.0), (0.90, 0.0)], tension=0.3)
+BACK_PLANT = Curve([(0.0, 1.0), (0.28, 1.0), (0.33, 0.0), (0.78, 0.0), (0.815, 1.0)], tension=0.4)
+BACK_EXT = Curve([(0.0, 1.0), (0.31, 1.0), (0.46, 1.0), (0.72, 0.0), (0.80, 0.0), (0.90, 0.0)], tension=0.3)
 FRONT_FOLD = Curve([(0.0, 0.0), (0.20, 0.0), (0.29, 1.0), (0.48, 1.0), (0.60, 0.0), (0.90, 0.0)], tension=0.3)
 FRONT_REACH = Curve([(0.0, 0.0), (0.52, 0.0), (0.68, 1.0), (0.76, 1.0), (0.84, 0.0)], tension=0.3)
 BACK_EXT_DIR = np.array([0.0, 0.10, -1.0])    # body space: straight back along the body line
@@ -139,38 +140,59 @@ def soft_ground(y, band=0.02):
     return np.where(y > band, y, band * np.exp((y - band) / band))
 
 
+SKIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets', 'source', 'leapling', 'Leapling_skin.npz')
+
+
+def frame_rot(d_from, p_from, d_to, p_to):
+    """Rotation taking the frame (direction, pole) to (direction', pole')."""
+    def basis(d, p):
+        d = d / np.linalg.norm(d)
+        p = p - np.dot(p, d) * d
+        p = p / np.linalg.norm(p)
+        return np.stack([d, p, np.cross(d, p)], 1)
+    return basis(d_to, p_to) @ basis(d_from, p_from).T
+
+
+def about(pivot_from, R, pivot_to):
+    """4x4: rotate by R about pivot_from, then move that pivot to pivot_to."""
+    M = np.eye(4)
+    M[:3, :3] = R
+    M[:3, 3] = pivot_to - R @ pivot_from
+    return M
+
+
+def two_bone(root, mid, end, target, pole_hint):
+    """Analytic two-bone IK with rigid bones. Returns the new mid position and the plane normal used."""
+    l1 = np.linalg.norm(mid - root)
+    l2 = np.linalg.norm(end - mid)
+    t = target - root
+    d = float(np.clip(np.linalg.norm(t), abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999))
+    u = t / np.linalg.norm(t)
+    pn = pole_hint - np.dot(pole_hint, u) * u
+    pn = pn / (np.linalg.norm(pn) + 1e-12)
+    ca = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
+    sa = math.sqrt(max(0.0, 1 - ca * ca))
+    return root + l1 * (ca * u + sa * pn), root + u * d
+
+
 def build(mesh, albedo):
+    """Rig = the Meshy auto-rig of this very mesh (assets/source/leapling/Leapling_skin.npz, see import_skin.py):
+    rigid thigh / shin / foot and upper arm / forearm / hand, posed by two-bone IK, so the legs fold and unfold
+    instead of stretching."""
     p = mesh.pos.copy()
     m = classify(mesh, albedo)
     nF = FRAMES
     u = np.arange(nF) / nF
-    ax = np.abs(p[:, 0])
 
-    # ------------------------------------------------------------ landmarks
-    side = {s: (p[:, 0] * s > 0) for s in (-1, 1)}
-    legs = {}
-    for kind, mask, hip_yz in (('back', m['back'], (0.30, -0.16)), ('front', m['front'], (0.24, 0.16))):
-        for s in (-1, 1):
-            sel = mask & side[s]
-            low = sel & (p[:, 1] < 0.04)
-            foot = p[low].mean(0) if low.any() else p[sel].mean(0)
-            foot[1] = 0.0
-            hip = np.array([0.22 * s if kind == 'back' else 0.17 * s, hip_yz[0], hip_yz[1]])
-            legs[(kind, s)] = (sel, hip, foot)
-
-    # ------------------------------------------------------------ weights: body, head, 4 legs
-    names = ['body', 'head'] + [f'{k}{s:+d}' for k in ('back', 'front') for s in (-1, 1)]
-    raw = np.zeros((mesh.n, len(names)))
-    raw[:, 1] = smoothstep(0.02, 0.2, p[:, 2]) * smoothstep(0.3, 0.42, p[:, 1])
-    for i, (key, (sel, hip, foot)) in enumerate(legs.items()):
-        top = 0.42 if key[0] == 'back' else 0.26
-        w = sel * smoothstep(top, top * 0.35, p[:, 1])
-        raw[:, 2 + i] = np.clip(mesh.smooth_field(w, 3, 0.5) * 1.15, 0, 1)
-    W = normalise_weights(raw, root_index=0)
+    sk = np.load(SKIN)
+    assert np.abs(sk['positions'] - p).max() < 1e-3, 'skin does not match the mesh (vertex order)'
+    groups = [str(g) for g in sk['groups']]
+    W = sk['weights'].astype(np.float64)
+    J = {str(n): sk['joint_pos'][i].astype(np.float64) for i, n in enumerate(sk['joint_names'])}
+    gi = {g: i for i, g in enumerate(groups)}
 
     belly_w = mesh.smooth_field(m['belly'].astype(float), 3, 0.5) * smoothstep(0.45, 0.2, p[:, 1])
 
-    # ------------------------------------------------------------ secondary motion
     def follow(arr, peak, stiffness, damping):
         a = np.asarray(arr, np.float64)
         a = a / (np.abs(a).max() + 1e-12)
@@ -182,14 +204,12 @@ def build(mesh, albedo):
     vy = (np.roll(by, -1) - np.roll(by, 1)) / 2
     acc = (np.roll(vy, -1) - np.roll(vy, 1)) / 2
     head_pitch = follow(acc, 6.0, 70, 6.0)  # the heavy head lags the body: nods down on landing, up on launch
-    # belly jiggle: a damped wobble kicked by each impact (landing hard, take-off soft)
     jig = np.zeros(nF)
     for t0, amp in ((T_LAND + 0.01, 1.0), (T_OFF - 0.01, -0.45)):
         dt = np.mod(u - t0, 1.0) * LOOP_SECONDS
         jig += amp * np.exp(-dt / 0.09) * np.sin(2 * math.pi * 9.0 * dt)
     jig *= 0.035
 
-    frames = np.zeros((nF, mesh.n, 3))
     center = np.array([0.0, 0.25, 0.0])
     body_bottom = np.array([[0.0, 0.04, -0.36, 1.0], [0.0, 0.04, 0.34, 1.0]])
 
@@ -201,43 +221,77 @@ def build(mesh, albedo):
             return affine(center, t=(0, float(body_y(x)) + lift, BODY_Z(x)), r=(BODY_PITCH(x), 0, BODY_ROLL(x)),
                           s=(sxz, sy, sxz))
         B = body(0.0)
-        # pitching about the body centre would push the rump (nose-up) or chin (nose-down) into the floor: lift it
         low = (B @ body_bottom.T)[1].min()
         return body(-low) if low < 0.0 else B
 
-    def planted_body(x, foot, t_on, t_off):
-        """Where the planted foot sits in body space at time x."""
-        sl = back_slide(x) if t_on == 0.80 else slide(x, t_on, t_off)
-        g = np.append(foot + np.array([0, 0, sl]), 1.0)
-        return (np.linalg.inv(body_at(x)) @ g)[:3]
+    def to_body(x, world_pt):
+        return (np.linalg.inv(body_at(x)) @ np.append(world_pt, 1.0))[:3]
 
+    def ground_ankle(x, s, back):
+        a = J[('ankle' if back else 'wrist') + f'{s:+d}']
+        sl = back_slide(x) if back else slide(x, T_LAND, T_LIFT)
+        return to_body(x, a + np.array([0, 0, sl]))
+
+    def leg_targets(x, s, back):
+        """Ankle / wrist target in body space and how flat the foot should stay (1 = flat on the ground)."""
+        plant = float(np.clip((BACK_PLANT if back else FRONT_PLANT)(x), 0, 1))
+        if back:
+            hip, knee, ank = J[f'hip{s:+d}'], J[f'knee{s:+d}'], J[f'ankle{s:+d}']
+            reach = np.linalg.norm(knee - hip) + np.linalg.norm(ank - knee)
+            d = BACK_EXT_DIR + np.array([0.25 * s, 0, 0])
+            ext = hip + d / np.linalg.norm(d) * reach * 0.97
+            left = ground_ankle(T_OFF + 0.01, s, True)
+            k = smoothstep(T_OFF, T_OFF + 0.10, x) if x >= T_OFF - 0.02 else 1.0
+            e = float(np.clip(BACK_EXT(x), 0, 1))
+            air = e * ((1 - k) * left + k * ext) + (1 - e) * (ank + np.array([0, 0.03, 0.0]))
+        else:
+            wr = J[f'wrist{s:+d}']
+            fo = float(np.clip(FRONT_FOLD(x), 0, 1))
+            re = float(np.clip(FRONT_REACH(x), 0, 1))
+            air = wr + fo * np.array([0.02 * s, 0.10, -0.12]) + re * np.array([0, -0.02, 0.08])
+        return plant * ground_ankle(x, s, back) + (1 - plant) * air, plant
+
+    frames = np.zeros((nF, mesh.n, 3))
     for f in range(nF):
         x = u[f]
         B = body_at(x)
-        H = affine((0, 0.4, 0.1), r=(head_pitch[f], 0, 0))
-        mats = [B, B @ H]
-        for (kind, s), (sel, hip, foot) in legs.items():
-            back = kind == 'back'
-            plant = float((BACK_PLANT if back else FRONT_PLANT)(x))
-            plant = min(max(plant, 0.0), 1.0)
-            if back:
-                t_on, t_off = 0.80, T_OFF
-                d = BACK_EXT_DIR + np.array([0.18 * s, 0, 0])
-                ext = hip + d / np.linalg.norm(d) * np.linalg.norm(foot - hip) * BACK_EXT_K
-                # the foot leaves the ground where it was, then the leg keeps straightening backwards
-                left = planted_body(T_OFF + 0.01, foot, t_on, t_off)
-                k = smoothstep(T_OFF, T_OFF + 0.12, x) if x >= T_OFF - 0.02 else 1.0
-                e = float(np.clip(BACK_EXT(x), 0, 1))
-                trail = (1 - k) * left + k * ext
-                air_target = e * trail + (1 - e) * (foot + np.array([0, 0.03, 0.0]))
-            else:
-                t_on, t_off = T_LAND, T_LIFT
-                fo = float(np.clip(FRONT_FOLD(x), 0, 1))
-                re = float(np.clip(FRONT_REACH(x), 0, 1))
-                air_target = foot + fo * np.array([0.03 * s, 0.13, -0.24]) + re * np.array([0, -0.03, 0.10])
-            target = plant * planted_body(x, foot, t_on, t_off) + (1 - plant) * air_target
-            mats.append(B @ leg_local(hip, foot, target, kmax=1.15 if back else 1.12))
-        mats = np.stack(mats)
+        Rb = B[:3, :3] / np.linalg.norm(B[:3, :3], axis=0)  # body rotation without squash
+        mats = np.zeros((len(groups), 4, 4))
+        mats[gi['body']] = B
+        mats[gi['head']] = B @ affine(J['neck'], r=(head_pitch[f], 0, 0))
+        for s in (-1, 1):
+            for back in (True, False):
+                if back:
+                    r, mi, e, tip = J[f'hip{s:+d}'], J[f'knee{s:+d}'], J[f'ankle{s:+d}'], J[f'toe{s:+d}']
+                    g1, g2, g3 = f'thigh{s:+d}', f'shin{s:+d}', f'foot{s:+d}'
+                else:
+                    r, mi, e, tip = J[f'shoulder{s:+d}'], J[f'elbow{s:+d}'], J[f'wrist{s:+d}'], J[f'finger{s:+d}']
+                    g1, g2, g3 = f'upper{s:+d}', f'fore{s:+d}', f'hand{s:+d}'
+                target, plant = leg_targets(x, s, back)
+                rest_pole = mi - (r + e) / 2
+                mid2, end2 = two_bone(r, mi, e, target, rest_pole)
+                n_rest = np.cross(e - r, rest_pole)
+                pole_new = mid2 - (r + end2) / 2
+                R1 = frame_rot(mi - r, rest_pole, mid2 - r, pole_new)
+                R2 = frame_rot(e - mi, rest_pole, end2 - mid2, pole_new)
+                mats[gi[g1]] = B @ about(r, R1, r)
+                mats[gi[g2]] = B @ about(mi, R2, mid2)
+                # foot / hand: flat on the ground while planted (rest orientation in the world); in the air the
+                # hind foot trails along the extended shin, then folds back to its rest pose before touch-down
+                v = tip - e
+
+                def blend(Ra, Rb, w):
+                    if w >= 1.0:
+                        return Ra
+                    if w <= 0.0:
+                        return Rb
+                    return frame_rot(v, rest_pole, w * (Ra @ v) + (1 - w) * (Rb @ v), w * (Ra @ rest_pole) + (1 - w) * (Rb @ rest_pole))
+                ext_w = float(np.clip(BACK_EXT(x), 0, 1)) if back else 0.0
+                shin = (end2 - mid2) / np.linalg.norm(end2 - mid2)
+                R_trail = rot_between(v, shin)        # toes point straight on from the shin, sole stays down-ish
+                R_air = blend(R_trail, np.eye(3), ext_w)
+                Rf = blend(Rb.T, R_air, plant)
+                mats[gi[g3]] = B @ about(e, Rf, end2)
         rest = p.copy()
         rest[:, 1] += jig[f] * belly_w * -1.0
         rest[:, 2] += jig[f] * belly_w * 0.5
@@ -247,4 +301,4 @@ def build(mesh, albedo):
         out = np.einsum('vb,bvi->vi', W, per_bone)
         out[:, 1] = soft_ground(out[:, 1])
         frames[f] = out
-    return frames, dict(weights=W, bones=names, masks=m)
+    return frames, dict(weights=W, bones=groups, masks=m)
