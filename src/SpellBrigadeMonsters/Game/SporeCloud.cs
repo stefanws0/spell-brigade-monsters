@@ -88,6 +88,7 @@ internal static class SporeCloud
     // active on the last look (new, or a pooled one switched on again) and mark each one where it appears.
     private static readonly System.Collections.Generic.HashSet<IntPtr> SeenLast = new();
     private static readonly System.Collections.Generic.HashSet<IntPtr> SeenNow = new();
+    private static readonly System.Collections.Generic.HashSet<IntPtr> Marked = new();
     private static float _nextLook, _sporecapSeenAt = -100f;
 
     public static Vector3 LastBurstAt { get; private set; }
@@ -100,15 +101,22 @@ internal static class SporeCloud
             if (now < _nextLook) return;
             _nextLook = now + 0.1f;
             if (Upright.Any(Monsters.Sporecap.Name)) _sporecapSeenAt = now;
-            if (now - _sporecapSeenAt > 3f && SeenLast.Count == 0) return; // no Sporecap about: no searching
+            if (now - _sporecapSeenAt > 3f && SeenLast.Count == 0 && Marked.Count == 0) return; // no Sporecap about: no searching
             SeenNow.Clear();
             foreach (var zone in UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>())
             {
                 if (zone == null || !zone.gameObject.name.StartsWith(Name)) continue;
                 SeenNow.Add(zone.Pointer);
-                if (!SeenLast.Contains(zone.Pointer)) Burst(zone.transform.position);
+                // round 16: a cloud object also flicks on for a moment when a Sporecap spawns (the game warming its
+                // pool), with no cloud drawn; a real cloud stays on, so mark it on its second look (0.1 s later)
+                if (SeenLast.Contains(zone.Pointer) && !Marked.Contains(zone.Pointer))
+                {
+                    Marked.Add(zone.Pointer);
+                    Burst(zone.transform.position);
+                }
             }
 
+            Marked.RemoveWhere(p => !SeenNow.Contains(p)); // switched off: a pooled one may come back as a new cloud
             SeenLast.Clear();
             foreach (var p in SeenNow) SeenLast.Add(p);
         }

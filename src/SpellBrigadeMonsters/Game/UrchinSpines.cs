@@ -121,7 +121,7 @@ internal static class UrchinSpines
     /// <summary>A short glowing streak behind each spine so a fan of them reads from the high camera.</summary>
     private static void AddTrail(GameObject vis)
     {
-        var mat = Fx.Transparent("spine-trail", Fx.DiscTex, additive: true, vertexColors: true);
+        var mat = Fx.SpriteMaterial(); // the sprite shader takes vertex colours and renders in this build
         if (mat == null) return;
         var tr = vis.AddComponent<TrailRenderer>();
         tr.sharedMaterial = mat;

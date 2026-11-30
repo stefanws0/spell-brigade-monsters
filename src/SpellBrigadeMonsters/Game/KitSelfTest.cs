@@ -197,17 +197,19 @@ internal static class KitSelfTest
             FrogMotion.TraceNextLeap();
             HopDriver.LeapSoon();
             yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun);
-            int fx0 = Fx.Spawned;
+            int fx0 = Fx.Spawned, visibleFx = -1;
             // five frames across the action (round 2): crouch, take-off, top of the arc, touch-down (dust), after
             foreach (var (phase, label) in new[] { (0.22f, "leap-1-crouch"), (0.47f, "leap-2-take-off"), (0.64f, "leap-3-top-of-arc"), (0.84f, "leap-4-touch-down") })
             {
                 yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f);
                 if (round == 2) Capture(label);
+                if (round == 2 && label == "leap-2-take-off") visibleFx = Fx.VisibleDecals();
             }
 
             yield return (Func<bool>)(() => HopDriver.Checks > checks);
             if (round == 2) Capture("leap-5-after");
             if (round == 2) Check(Fx.Spawned - fx0 >= 3, $"leap effects shown: warning ring, blob shadow, landing dust ({Fx.Spawned - fx0} decals)");
+            if (round == 2) Check(visibleFx > 0, $"leap ground markers are drawn on screen at take-off ({visibleFx} visible)");
             Mark($"leap round {round}: agent {HopDriver.LastAgentMiss:0.00} m from the landing spot when it lands, hitbox {HopDriver.LastRootMiss:0.00} m 0.5 s later");
             Mark($"leap round {round} trace (shader frame:model share of the way:hitbox share): {FrogMotion.TakeTrace()}");
             HopDriver.TestHold = true;
@@ -355,6 +357,10 @@ internal static class KitSelfTest
             p = hit.position;
             if (Physics.CheckSphere(p + Vector3.up * 1.6f, 1.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
             if (Physics.Raycast(p + Vector3.up * 0.6f, back, CloseDistance + 2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            // and a clear way to the player: it walks (and shoots) that way, round 16's urchin ended up behind a pillar
+            if (Physics.Linecast(p + Vector3.up * 0.6f, me + Vector3.up * 0.6f, out var block, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                && block.distance < Vector3.Distance(p, me) - 1.5f && block.collider.GetComponentInParent<Enemy>() == null
+                && block.collider.GetComponentInParent<GameplayPlayer>() == null) continue;
             if (i > 0) Mark($"showcase: spot at {preferred:0} deg is blocked, using {yaw:0} deg");
             return yaw;
         }
@@ -502,11 +508,15 @@ internal static class KitSelfTest
         Vector3 lastSeen = Around(me.position, yaw, 3f);
         Quiet(false);
         float cloudUntil = Time.realtimeSinceStartup + 12f;
+        bool Alive() => victim != null && !victim.WasCollected && victim.gameObject.activeInHierarchy;
         yield return (Func<bool>)(() =>
         {
-            if (victim != null && !victim.WasCollected && victim.gameObject.activeInHierarchy) lastSeen = victim.position;
-            return SporeCloud.Bursts > b0 || Time.realtimeSinceStartup > cloudUntil;
+            if (Alive()) lastSeen = victim!.position;
+            return !Alive() || Time.realtimeSinceStartup > cloudUntil;
         });
+        float burstUntil = Time.realtimeSinceStartup + 1.5f;
+        yield return (Func<bool>)(() => SporeCloud.Bursts > b0 || Time.realtimeSinceStartup > burstUntil);
+        Check(SporeCloud.Bursts > b0, $"closeup-spore-burst: the Sporecap died and its cloud was marked (dead {!Alive()}, bursts {SporeCloud.Bursts - b0})");
         Quiet(true);
         Api?.GetMethod("CloseUp")?.Invoke(null, new object[] { lastSeen, CloseDistance + 3f });
         yield return 0.2f;

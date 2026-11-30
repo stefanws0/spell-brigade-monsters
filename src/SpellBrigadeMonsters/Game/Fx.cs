@@ -20,7 +20,7 @@ internal static class Fx
     public sealed class Decal
     {
         public GameObject Go = null!;
-        public MeshRenderer Renderer = null!;
+        public SpriteRenderer Renderer = null!;
         public Color Color;
         public float Born, Life;
         public float Size0, Size1;  // diameter at birth and at the end
@@ -149,21 +149,68 @@ internal static class Fx
         r.SetPropertyBlock(_mpb);
     }
 
-    /// <summary>A timed ground decal: grows from size0 to size1, fades in and out, optionally follows/pulses.</summary>
+    // Round 16: decals on a runtime URP Unlit transparent material never showed in game (the build likely strips
+    // that shader variant). Sprites do render (Loot Beams' beams are SpriteRenderers on the default sprite material),
+    // so decals are sprites lying flat, tinted through SpriteRenderer.color.
+    private static readonly Dictionary<string, Sprite> Sprites = new();
+    private static Material? _spriteMat;
+
+    private static Sprite SpriteOf(Texture2D tex)
+    {
+        if (Sprites.TryGetValue(tex.name, out var sp) && sp != null) return sp;
+        sp = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), tex.width); // 1 unit across
+        sp.name = tex.name;
+        sp.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        Sprites[tex.name] = sp;
+        return sp;
+    }
+
+    /// <summary>The game's default sprite material (what a new SpriteRenderer gets): renders in this build.</summary>
+    public static Material? SpriteMaterial()
+    {
+        if (_spriteMat != null) return _spriteMat;
+        var probe = new GameObject("SBM_SpriteProbe");
+        _spriteMat = probe.AddComponent<SpriteRenderer>().sharedMaterial;
+        UnityEngine.Object.Destroy(probe);
+        ModLog.InfoOnce("fx-sprite", $"Effects: ground decals are sprites on '{(_spriteMat != null ? _spriteMat.name + " / " + _spriteMat.shader?.name : "none")}'.");
+        return _spriteMat;
+    }
+
+    /// <summary>A timed ground decal: grows from size0 to size1, fades in and out, optionally follows/pulses.
+    /// `mat` only says which texture (from Transparent()).</summary>
     public static Decal? Spawn(string name, Material? mat, Vector3 at, Color color, float life, float size0, float size1,
         float fadeIn = 0.08f, float fadeOut = 0.25f, float pulse = 0f, Func<Vector3>? follow = null, Func<float>? scale = null)
     {
-        var go = GroundQuad(name, mat, at, size0, UnityEngine.Random.Range(0f, 360f));
-        if (go == null) return null;
+        var tex = mat != null ? mat.GetTexture("_BaseMap")?.TryCast<Texture2D>() : null;
+        if (tex == null) return null;
+        var go = new GameObject(name);
+        go.transform.position = at + Vector3.up * Lift;
+        go.transform.rotation = Quaternion.Euler(90f, UnityEngine.Random.Range(0f, 360f), 0f); // flat, facing up
+        go.transform.localScale = new Vector3(size0, size0, 1f);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = SpriteOf(tex);
+        sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        sr.receiveShadows = false;
+        sr.color = new Color(color.r, color.g, color.b, 0f);
         var d = new Decal
         {
-            Go = go, Renderer = go.GetComponent<MeshRenderer>(), Color = color, Born = Time.time, Life = life, Size0 = size0, Size1 = size1,
+            Go = go, Renderer = sr, Color = color, Born = Time.time, Life = life, Size0 = size0, Size1 = size1,
             FadeIn = fadeIn, FadeOut = fadeOut, Pulse = pulse, Follow = follow, Scale = scale,
         };
-        SetColor(d.Renderer, new Color(color.r, color.g, color.b, 0f));
         Decals.Add(d);
         Spawned++;
         return d;
+    }
+
+    /// <summary>Height above the NavMesh: the painted ground sits a little above it, grass tufts higher still.</summary>
+    private const float Lift = 0.08f;
+
+    /// <summary>Self-test: decals currently drawn by some camera.</summary>
+    public static int VisibleDecals()
+    {
+        int n = 0;
+        foreach (var d in Decals) if (d.Renderer != null && !d.Renderer.WasCollected && d.Renderer.isVisible && d.Renderer.color.a > 0.05f) n++;
+        return n;
     }
 
     /// <summary>Scale `t` up by `amount` and back over `life` seconds (a swell, a recoil).</summary>
@@ -200,9 +247,9 @@ internal static class Fx
             float a = Mathf.Min(d.FadeIn > 0f ? age / d.FadeIn : 1f, d.FadeOut > 0f ? (d.Life - age) / d.FadeOut : 1f);
             if (d.Pulse > 0f) a *= 0.65f + 0.35f * Mathf.Cos(age * d.Pulse * Mathf.PI * 2f);
             float size = Mathf.Lerp(d.Size0, d.Size1, 1f - (1f - k) * (1f - k)) * (d.Scale != null ? d.Scale() : 1f);
-            d.Go.transform.localScale = new Vector3(size, 1f, size);
-            if (d.Follow != null) d.Go.transform.position = d.Follow() + Vector3.up * 0.03f;
-            SetColor(d.Renderer, new Color(d.Color.r, d.Color.g, d.Color.b, d.Color.a * Mathf.Clamp01(a)));
+            d.Go.transform.localScale = new Vector3(size, size, 1f);
+            if (d.Follow != null) d.Go.transform.position = d.Follow() + Vector3.up * Lift;
+            d.Renderer.color = new Color(d.Color.r, d.Color.g, d.Color.b, d.Color.a * Mathf.Clamp01(a));
         }
 
         for (int i = Pulses.Count - 1; i >= 0; i--)
