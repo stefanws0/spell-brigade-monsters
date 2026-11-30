@@ -128,4 +128,19 @@ internal static class MonsterAssets
         m.SetVector("_BakedAnimationScale", new Vector4(d.Scale[0], d.Scale[1], d.Scale[2], 0f));
         return m;
     }
+
+    /// <summary>A copy of a monster's material that plays another of its clips (same textures, other VAT).</summary>
+    public static Material BuildClipMaterial(Material main, string name, Loaded clip)
+    {
+        var m = new Material(main) { name = name, hideFlags = HideFlags.HideAndDontSave };
+        var d = clip.Data;
+        m.SetTexture("_AnimationTexture", clip.Vat);
+        m.SetFloat("_Frames", d.Frames);
+        m.SetFloat("_Framerate", d.Framerate);
+        m.SetFloat("_VertexCount", d.VertexCount);
+        m.SetFloat("_AnimationOffset", 0f);
+        m.SetVector("_BakedAnimationCenter", new Vector4(d.Center[0], d.Center[1], d.Center[2], 0f));
+        m.SetVector("_BakedAnimationScale", new Vector4(d.Scale[0], d.Scale[1], d.Scale[2], 0f));
+        return m;
+    }
 }

@@ -12,4 +12,4 @@ Both use the game's own enemy systems (elements, corruption, freezing, XP drops)
 ## Config (`BepInEx/config/com.stefanws0.spellbrigademonsters.cfg`)
 
 Per monster: `Enabled`, `SpawnShare` (share of the wave's picks), `FromWave`, health / damage / speed / XP multipliers and `VisualScale`.
-`[Leapling] PackSize` sets the pack. Attacks: `[Shellsnail] Trail`, `TrailSeconds`, `TrailDamageMultiplier`, `TrailSize`; `[Leapling] Leap`, `LeapCooldown`, `LeapSpeedBoost`, `LeapHeight`, `LeapMinDistance`, `LeapMaxDistance`. `[Debug] Hotkey` (off by default) makes Ctrl+Shift+M spawn both near you (host only).
+`[Leapling] PackSize` sets the pack. Attacks: `[Shellsnail] Trail`, `TrailSeconds`, `TrailDamageMultiplier`, `TrailSize`; `[Leapling] Leap`, `LeapCooldown`, `LeapMinDistance`, `LeapMaxDistance`. `[Debug] Hotkey` (off by default) makes Ctrl+Shift+M spawn both near you (host only).

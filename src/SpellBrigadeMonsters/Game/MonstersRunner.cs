@@ -30,8 +30,10 @@ public class MonstersRunner : MonoBehaviour
 
         try
         {
+            LeapNet.EnsureHandler();
             HopDriver.Tick();
-            LeapVisual.Tick();
+            FrogMotion.Tick();
+            SnailTrail.Tick();
             if (Time.frameCount % 300 == 0) SnailTrail.Prune();
         }
         catch (Exception ex)

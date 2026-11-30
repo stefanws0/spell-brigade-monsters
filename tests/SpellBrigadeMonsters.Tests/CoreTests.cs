@@ -9,6 +9,7 @@ public class SbmFileTests
     [Theory]
     [InlineData("Shellsnail", 48, 40f)]
     [InlineData("Leapling", 28, 40f)]
+    [InlineData("Leapling_leap", 56, 40f)]
     public void ShippedFilesParse(string name, int frames, float fps)
     {
         var f = Load(name);
@@ -202,4 +203,75 @@ public class HopMotionTests
         Assert.Equal(0.5f, HopMotion.Phase(0.35, 40f, 28), 3);   // 14 of 28 frames
         Assert.Equal(0.25f, HopMotion.Phase(0.7 + 0.175, 40f, 28), 3); // wraps
     }
+}
+
+public class LeapTests
+{
+    [Fact]
+    public void ProgressRunsFromZeroToOneAndOnlyMovesWhenAirborne()
+    {
+        var c = HopMotion.Hop;
+        Assert.Equal(0f, c.Progress(0f));
+        Assert.Equal(0f, c.Progress(0.19f));
+        Assert.Equal(1f, c.Progress(0.83f), 4);
+        Assert.Equal(1f, c.Progress(1f));
+        float last = 0f;
+        for (int i = 0; i <= 100; i++)
+        {
+            float p = c.Progress(i / 100f);
+            Assert.True(p >= last - 1e-6f);
+            last = p;
+        }
+    }
+
+    [Fact]
+    public void LeapMovesOnlyBetweenTakeOffAndLanding()
+    {
+        Assert.Equal(0f, HopMotion.Leap.Progress(0.39f));
+        Assert.True(HopMotion.Leap.Progress(0.82f) > 0.95f);
+        Assert.Equal(1f, HopMotion.Leap.Progress(0.88f), 4);
+        Assert.Equal(1.4f, HopMotion.LeapSeconds, 4);
+    }
+
+    [Fact]
+    public void LeapClipIsTwoHopLoopsSoBothStartTogether()
+    {
+        Assert.Equal(2 * HopMotion.HopFrames, HopMotion.LeapFrames);
+        double t = HopMotion.NextClipStart(10.03, HopMotion.LeapSeconds);
+        Assert.True(t >= 10.03 && t < 10.03 + 1.4);
+        AtLoopStart(HopMotion.Phase(t, 40f, 56));
+        AtLoopStart(HopMotion.Phase(t, 40f, 28));
+        AtLoopStart(HopMotion.Phase(t + 1.4, 40f, 28));
+        Assert.Equal(8.4, HopMotion.NextClipStart(8.4, 1.4), 6);
+        Assert.Equal(8.4, HopMotion.LastClipStart(9.0, 1.4), 6);
+    }
+
+    private static void AtLoopStart(float phase) => Assert.True(Math.Min(phase, 1f - phase) < 1e-3f, $"phase {phase}");
+
+    [Fact]
+    public void OrderRoundTrips()
+    {
+        var o = new LeapOrder(123456789012UL, -12.25f, 0.5f, 1e-3f);
+        Assert.True(LeapOrder.TryDecode(o.Encode(), out var back));
+        Assert.Equal(o.NetworkObjectId, back.NetworkObjectId);
+        Assert.Equal(o.X, back.X);
+        Assert.Equal(o.Y, back.Y);
+        Assert.Equal(o.Z, back.Z);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("SBM-Leap1;1;2;3")]
+    [InlineData("SBM-Leap2;1;2;3;4")]
+    [InlineData("SBM-Leap1;x;2;3;4")]
+    [InlineData("SBM-Leap1;1;NaN;3;4")]
+    public void BadOrdersAreRefused(string? s) => Assert.False(LeapOrder.TryDecode(s, out _));
+
+    [Theory]
+    [InlineData(3f, 0f)]      // too close
+    [InlineData(5f, 4.2f)]    // lands 0.8 m short of the player
+    [InlineData(9.5f, 7f)]    // capped
+    [InlineData(11f, 0f)]     // too far
+    public void LeapLength(float d, float want) => Assert.Equal(want, LeapPlan.Length(d, 3.5f, 10f), 3);
 }

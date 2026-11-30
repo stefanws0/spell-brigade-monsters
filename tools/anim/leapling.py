@@ -94,6 +94,86 @@ def slide(u, t_on, t_off):
     return SLIDE - 2 * SLIDE * np.clip(t / span, 0, 1)
 
 
+class Clip:
+    """One baked clip: its timing and every keyed channel the rig reads."""
+
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+        self.seconds = self.frames / FRAMERATE
+
+
+HOP = Clip(name='Leapling', frames=FRAMES, body_y=body_y, z=BODY_Z, pitch=BODY_PITCH, sy=BODY_SY, roll=BODY_ROLL,
+           yaw=lambda x: 0.0, front_plant=FRONT_PLANT, back_plant=BACK_PLANT, back_ext=BACK_EXT, front_fold=FRONT_FOLD,
+           front_reach=FRONT_REACH, back_slide=back_slide, front_slide=lambda x: slide(x, T_LAND, T_LIFT),
+           t_off=T_OFF, impacts=((T_LAND + 0.01, 1.0), (T_OFF - 0.01, -0.45)), tremble=lambda x: 0.0)
+
+# ---------------------------------------------------------------- the charged leap (its own clip, 1.4 s)
+# Starts and ends in exactly the hop's u = 0 crouch, so the mod can swap clips at a hop-loop boundary.
+L_FRAMES = 56                     # 1.4 s = two hop loops
+L_LIFT, L_OFF, L_LAND = 0.40, 0.47, 0.82
+L_APEX = 1.1                      # clears a Snipjaw's back
+Y0 = float(body_y(np.array([0.0]))[0])
+HOP_BACK_SLIDE0 = float(back_slide(0.0))
+HOP_FRONT_SLIDE0 = float(slide(0.0, T_LAND, T_LIFT))
+
+
+def leap_y(u):
+    u = np.mod(np.asarray(u, np.float64), 1.0)
+    out = np.empty_like(u)
+    deep = Y0 - 0.05
+    ch = u < L_LIFT
+    out[ch] = Y0 + (deep - Y0) * smoothstep(0.04, 0.24, u[ch])
+    tk = (u >= L_LIFT) & (u < L_OFF)
+    s = (u[tk] - L_LIFT) / (L_OFF - L_LIFT)
+    y_off = deep + 0.15
+    out[tk] = deep + (y_off - deep) * s * s
+    fl = (u >= L_OFF) & (u < L_LAND)
+    s = (u[fl] - L_OFF) / (L_LAND - L_OFF)
+    out[fl] = y_off * (1 - s) + 4 * L_APEX * s * (1 - s)
+    ld = u >= L_LAND
+    t = u[ld] - L_LAND
+    absorb = (CROUCH_Y - 0.035) * (1 - np.exp(-t / 0.02))
+    out[ld] = absorb + (Y0 - absorb) * smoothstep(0.06, 0.17, t)
+    return out
+
+
+def leap_yaw(x):
+    """Rump wiggle while charging (a cat-before-the-pounce tell): grows, then stops dead before take-off."""
+    t = x * L_FRAMES / FRAMERATE
+    amp = 7.0 * smoothstep(0.10, 0.30, x) * (1 - smoothstep(0.34, 0.39, x))
+    return float(amp * math.sin(2 * math.pi * 6.0 * t))
+
+
+def leap_tremble(x):
+    return float(0.004 * smoothstep(0.08, 0.2, x) * (1 - smoothstep(0.36, 0.40, x)) * math.sin(2 * math.pi * 15.0 * x * L_FRAMES / FRAMERATE))
+
+
+def leap_back_slide(x):
+    x = float(np.mod(x, 1.0))
+    if L_LIFT <= x < L_OFF + 0.05:
+        s = min(1.0, (x - L_LIFT) / (L_OFF - L_LIFT))
+        return HOP_BACK_SLIDE0 - 0.40 * s ** 1.5
+    return HOP_BACK_SLIDE0
+
+
+LEAP = Clip(name='Leapling_leap', frames=L_FRAMES, body_y=leap_y,
+            z=Curve([(0.0, -0.07), (0.30, -0.10), (0.40, -0.11), (0.47, 0.0), (0.65, 0.05), (0.82, 0.05), (0.92, -0.05)]),
+            pitch=Curve([(0.0, -8.0), (0.04, -8.0), (0.30, -14.0), (0.40, -16.0), (0.44, -28.0), (0.48, -36.0), (0.58, -24.0),
+                         (0.70, 4.0), (0.80, 20.0), (0.85, 17.0), (0.93, 0.0), (0.98, -7.0)]),
+            sy=Curve([(0.0, 0.95), (0.04, 0.95), (0.30, 0.86), (0.40, 0.85), (0.47, 1.06), (0.60, 1.02), (0.80, 1.0),
+                      (0.85, 0.84), (0.93, 0.95)]),
+            roll=Curve([(0.0, 0.0), (0.5, 0.0)]), yaw=leap_yaw,
+            front_plant=Curve([(0.0, 1.0), (0.40, 1.0), (0.43, 0.0), (0.80, 0.0), (0.83, 1.0)], tension=0.4),
+            back_plant=Curve([(0.0, 1.0), (0.46, 1.0), (0.50, 0.0), (0.84, 0.0), (0.87, 1.0)], tension=0.4),
+            back_ext=Curve([(0.0, 1.0), (0.48, 1.0), (0.66, 1.0), (0.80, 0.0), (0.88, 0.0), (0.95, 0.0)], tension=0.3),
+            front_fold=Curve([(0.0, 0.0), (0.40, 0.0), (0.48, 1.0), (0.62, 1.0), (0.72, 0.0), (0.95, 0.0)], tension=0.3),
+            front_reach=Curve([(0.0, 0.0), (0.62, 0.0), (0.76, 1.0), (0.82, 1.0), (0.88, 0.0)], tension=0.3),
+            back_slide=leap_back_slide, front_slide=lambda x: HOP_FRONT_SLIDE0,
+            t_off=L_OFF, impacts=((L_LAND + 0.01, 1.6), (L_OFF - 0.01, -0.6)), tremble=leap_tremble)
+
+CLIPS = [LEAP]   # extra clips bake.py writes next to the main one
+
+
 def classify(mesh, albedo):
     p = mesh.pos
     H, W, _ = albedo.shape
@@ -175,13 +255,14 @@ def two_bone(root, mid, end, target, pole_hint):
     return root + l1 * (ca * u + sa * pn), root + u * d
 
 
-def build(mesh, albedo):
+def build(mesh, albedo, c=None):
     """Rig = the Meshy auto-rig of this very mesh (assets/source/leapling/Leapling_skin.npz, see import_skin.py):
     rigid thigh / shin / foot and upper arm / forearm / hand, posed by two-bone IK, so the legs fold and unfold
     instead of stretching."""
+    c = c or HOP
     p = mesh.pos.copy()
     m = classify(mesh, albedo)
-    nF = FRAMES
+    nF = c.frames
     u = np.arange(nF) / nF
 
     sk = np.load(SKIN)
@@ -197,16 +278,16 @@ def build(mesh, albedo):
         a = np.asarray(arr, np.float64)
         a = a / (np.abs(a).max() + 1e-12)
         out = spring_follow(lambda x: np.interp(np.mod(x, 1.0) * nF, np.arange(nF + 1), np.append(a, a[0])),
-                            frames=nF, loop_seconds=LOOP_SECONDS, stiffness=stiffness, damping=damping)
+                            frames=nF, loop_seconds=c.seconds, stiffness=stiffness, damping=damping)
         return out / (np.abs(out).max() + 1e-12) * peak
 
-    by = body_y(u)
+    by = c.body_y(u)
     vy = (np.roll(by, -1) - np.roll(by, 1)) / 2
     acc = (np.roll(vy, -1) - np.roll(vy, 1)) / 2
     head_pitch = follow(acc, 6.0, 70, 6.0)  # the heavy head lags the body: nods down on landing, up on launch
     jig = np.zeros(nF)
-    for t0, amp in ((T_LAND + 0.01, 1.0), (T_OFF - 0.01, -0.45)):
-        dt = np.mod(u - t0, 1.0) * LOOP_SECONDS
+    for t0, amp in c.impacts:
+        dt = np.mod(u - t0, 1.0) * c.seconds
         jig += amp * np.exp(-dt / 0.09) * np.sin(2 * math.pi * 9.0 * dt)
     jig *= 0.035
 
@@ -214,11 +295,12 @@ def build(mesh, albedo):
     body_bottom = np.array([[0.0, 0.04, -0.36, 1.0], [0.0, 0.04, 0.34, 1.0]])
 
     def body_at(x):
-        sy = float(BODY_SY(x))
+        sy = float(c.sy(x))
         sxz = 1 / math.sqrt(sy)
 
         def body(lift):
-            return affine(center, t=(0, float(body_y(x)) + lift, BODY_Z(x)), r=(BODY_PITCH(x), 0, BODY_ROLL(x)),
+            return affine(center, t=(0, float(c.body_y(np.array([x]))[0]) + lift + c.tremble(x), float(c.z(x))),
+                          r=(float(c.pitch(x)), c.yaw(x), float(c.roll(x))),
                           s=(sxz, sy, sxz))
         B = body(0.0)
         low = (B @ body_bottom.T)[1].min()
@@ -229,25 +311,25 @@ def build(mesh, albedo):
 
     def ground_ankle(x, s, back):
         a = J[('ankle' if back else 'wrist') + f'{s:+d}']
-        sl = back_slide(x) if back else slide(x, T_LAND, T_LIFT)
+        sl = c.back_slide(x) if back else c.front_slide(x)
         return to_body(x, a + np.array([0, 0, sl]))
 
     def leg_targets(x, s, back):
         """Ankle / wrist target in body space and how flat the foot should stay (1 = flat on the ground)."""
-        plant = float(np.clip((BACK_PLANT if back else FRONT_PLANT)(x), 0, 1))
+        plant = float(np.clip((c.back_plant if back else c.front_plant)(x), 0, 1))
         if back:
             hip, knee, ank = J[f'hip{s:+d}'], J[f'knee{s:+d}'], J[f'ankle{s:+d}']
             reach = np.linalg.norm(knee - hip) + np.linalg.norm(ank - knee)
             d = BACK_EXT_DIR + np.array([0.25 * s, 0, 0])
             ext = hip + d / np.linalg.norm(d) * reach * 0.97
-            left = ground_ankle(T_OFF + 0.01, s, True)
-            k = smoothstep(T_OFF, T_OFF + 0.10, x) if x >= T_OFF - 0.02 else 1.0
-            e = float(np.clip(BACK_EXT(x), 0, 1))
+            left = ground_ankle(c.t_off + 0.01, s, True)
+            k = smoothstep(c.t_off, c.t_off + 0.10, x) if x >= c.t_off - 0.02 else 1.0
+            e = float(np.clip(c.back_ext(x), 0, 1))
             air = e * ((1 - k) * left + k * ext) + (1 - e) * (ank + np.array([0, 0.03, 0.0]))
         else:
             wr = J[f'wrist{s:+d}']
-            fo = float(np.clip(FRONT_FOLD(x), 0, 1))
-            re = float(np.clip(FRONT_REACH(x), 0, 1))
+            fo = float(np.clip(c.front_fold(x), 0, 1))
+            re = float(np.clip(c.front_reach(x), 0, 1))
             air = wr + fo * np.array([0.02 * s, 0.10, -0.12]) + re * np.array([0, -0.02, 0.08])
         return plant * ground_ankle(x, s, back) + (1 - plant) * air, plant
 
@@ -286,7 +368,7 @@ def build(mesh, albedo):
                     if w <= 0.0:
                         return Rb
                     return frame_rot(v, rest_pole, w * (Ra @ v) + (1 - w) * (Rb @ v), w * (Ra @ rest_pole) + (1 - w) * (Rb @ rest_pole))
-                ext_w = float(np.clip(BACK_EXT(x), 0, 1)) if back else 0.0
+                ext_w = float(np.clip(c.back_ext(x), 0, 1)) if back else 0.0
                 shin = (end2 - mid2) / np.linalg.norm(end2 - mid2)
                 R_trail = rot_between(v, shin)        # toes point straight on from the shin, sole stays down-ish
                 R_air = blend(R_trail, np.eye(3), ext_w)

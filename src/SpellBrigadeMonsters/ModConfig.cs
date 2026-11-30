@@ -50,8 +50,6 @@ internal static class ModConfig
     public static ConfigEntry<float> TrailSize = null!;
     public static ConfigEntry<bool> LeapEnabled = null!;
     public static ConfigEntry<float> LeapCooldown = null!;
-    public static ConfigEntry<float> LeapSpeedBoost = null!;
-    public static ConfigEntry<float> LeapHeight = null!;
     public static ConfigEntry<float> LeapMinDistance = null!;
     public static ConfigEntry<float> LeapMaxDistance = null!;
 
@@ -68,13 +66,9 @@ internal static class ModConfig
             new ConfigDescription("Trail damage per tick as a multiple of the jellyfish trail's (the game then scales it for difficulty as usual).", new AcceptableValueRange<float>(0f, 10f)));
         TrailSize = cfg.Bind("Shellsnail", "TrailSize", 0.6f,
             new ConfigDescription("Size of the trail bits (and their damage area) as a multiple of the jellyfish trail's.", new AcceptableValueRange<float>(0.2f, 3f)));
-        LeapEnabled = cfg.Bind("Leapling", "Leap", true, "Now and then a Leapling makes one long, high leap at a nearby player. Host only.");
+        LeapEnabled = cfg.Bind("Leapling", "Leap", true, "Now and then a Leapling crouches and wiggles for half a second, then leaps in one high arc (over other mobs, up to 7 m) to land just short of a player. Host only.");
         LeapCooldown = cfg.Bind("Leapling", "LeapCooldown", 6f,
             new ConfigDescription("Average seconds between one Leapling's leaps (each waits 75-125 % of this).", new AcceptableValueRange<float>(1f, 60f)));
-        LeapSpeedBoost = cfg.Bind("Leapling", "LeapSpeedBoost", 3f,
-            new ConfigDescription("A leap moves this many times faster than a normal hop, so it goes this many times as far.", new AcceptableValueRange<float>(1.2f, 6f)));
-        LeapHeight = cfg.Bind("Leapling", "LeapHeight", 0.8f,
-            new ConfigDescription("Extra height of a leap's arc in metres.", new AcceptableValueRange<float>(0f, 3f)));
         LeapMinDistance = cfg.Bind("Leapling", "LeapMinDistance", 3.5f,
             new ConfigDescription("Only leaps at a player at least this far away (m).", new AcceptableValueRange<float>(0f, 30f)));
         LeapMaxDistance = cfg.Bind("Leapling", "LeapMaxDistance", 10f,

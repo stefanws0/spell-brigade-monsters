@@ -22,6 +22,8 @@ internal static class SnailTrail
     private static readonly Dictionary<IntPtr, JellyfishDamageTrail> TrailBySnail = new();
     private static readonly Dictionary<IntPtr, JellyfishDamageTrail> OurTrails = new();
     private static readonly Dictionary<IntPtr, JellyfishDamageTrailSegment> OurSegments = new();
+    private static readonly Dictionary<IntPtr, (float born, JellyfishDamageTrail trail)> SegmentAge = new();
+    private static readonly List<IntPtr> Expired = new();
 
     private static bool LookUp()
     {
@@ -114,6 +116,7 @@ internal static class SnailTrail
         seg.randomScale = seg.randomScale * k;
         seg.randomPositionOffset = seg.randomPositionOffset * k;
         OurSegments[seg.Pointer] = seg;
+        SegmentAge[seg.Pointer] = (Time.time, __instance);
         ModLog.InfoOnce("trail-seg", $"Snail trail: first segment placed (lasts {ModConfig.TrailSeconds.Value:0.#} s, size x{k:0.##}).");
         __result = seg;
         return false;
@@ -163,6 +166,47 @@ internal static class SnailTrail
         if (!OurSegments.Remove(__instance.Pointer)) return true;
         UnityEngine.Object.Destroy(__instance.gameObject);
         return false;
+    }
+
+    /// <summary>
+    /// The jellyfish trail keeps its segments while its jellyfish lives (despawnDelay only applies once the jellyfish is
+    /// gone), so our snail trails retire each segment themselves after TrailSeconds: out of the trail's list, its damage
+    /// entries cleared, then the game's own despawn animation (which ends in HandleDestroy, see DestroyOwnSegment).
+    /// </summary>
+    public static void Tick()
+    {
+        if (SegmentAge.Count == 0) return;
+        float now = Time.time, life = ModConfig.TrailSeconds.Value;
+        foreach (var kv in SegmentAge)
+            if (now - kv.Value.born >= life) Expired.Add(kv.Key);
+        foreach (var k in Expired)
+        {
+            var (_, trail) = SegmentAge[k];
+            SegmentAge.Remove(k);
+            if (!OurSegments.TryGetValue(k, out var seg) || seg == null || seg.WasCollected) continue;
+            try
+            {
+                // no more damage from it: trigger off, out of the trail's list, its damage entries cleared
+                if (seg.trigger != null) seg.trigger.enabled = false;
+                if (trail != null && !trail.WasCollected)
+                {
+                    trail.Segments?.Remove(seg);
+                    trail.ClearDamageSourceFromEntries(seg);
+                }
+
+                seg.DespawnAnimated();
+            }
+            catch (Exception ex)
+            {
+                ModLog.ErrorThrottled("trail-expire", ex, now);
+            }
+
+            // whatever the despawn animation does, the segment is gone 2 s later
+            UnityEngine.Object.Destroy(seg.gameObject, 2f);
+        }
+
+        if (Expired.Count > 0) ModLog.InfoOnce("trail-expire", $"Snail trail: first segment faded after {life:0.#} s.");
+        Expired.Clear();
     }
 
     private static readonly List<IntPtr> Gone = new();

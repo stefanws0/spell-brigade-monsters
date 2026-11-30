@@ -48,6 +48,14 @@ def bake(name):
           f'center {np.round(c, 3)} scale {np.round(s, 3)}; quantisation err {err * 1000:.1f} mm; '
           f'max per-frame move {step * 1000:.0f} mm, last->first {loop_jump * 1000:.0f} mm')
     np.save(os.path.join(ROOT, 'research', f'{name}_weights.npy'), info['weights'])
+    for clip in getattr(mod, 'CLIPS', []):
+        cf, _ = mod.build(mesh, albedo, clip)
+        assert np.isfinite(cf).all()
+        ctex, cc, cs = vat.write_sbm(os.path.join(out, f'{clip.name}.sbm'), cf, normals, mesh.uv, mesh.tris, mod.FRAMERATE)
+        seam = np.abs(cf[0] - frames[0]).max()
+        print(f'  clip {clip.name}: {len(cf)} frames; first frame vs main clip frame 0: {seam * 1000:.0f} mm; '
+              f'last->first {np.abs(cf[0] - cf[-1]).max() * 1000:.0f} mm; max per-frame move {np.abs(np.diff(cf, axis=0)).max() * 1000:.0f} mm')
+        np.save(os.path.join(ROOT, 'research', f'{clip.name}_frames.npy'), cf.astype(np.float32))
 
 
 def write_extra_maps(img, out, name, size=512):

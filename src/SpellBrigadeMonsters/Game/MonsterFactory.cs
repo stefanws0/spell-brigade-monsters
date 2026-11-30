@@ -24,6 +24,7 @@ internal static class MonsterFactory
     }
 
     public static readonly Dictionary<int, Built> ByType = new();
+    public const string LeapVisualName = "Leapling_LeapVisual";
     private static GameObject? _holder;
     private static IntPtr _registeredOn;
     private static bool _failed;
@@ -119,6 +120,7 @@ internal static class MonsterFactory
         float scale = cfg.VisualScale.Value;
         visual.transform.localPosition = Vector3.zero;
         visual.transform.localScale = new Vector3(scale, scale, scale);
+        if (def == Monsters.Leapling) AddLeapVisual(enemy.visualsRoot, visual, renderer);
 
         // ---- hitbox: one trigger sphere on the root, like every vanilla mob
         var d = assets.Data;
@@ -166,6 +168,37 @@ internal static class MonsterFactory
         ModLog.Info($"{def.Name} (EnemyType {def.EnemyType}) built from {donor.name}: base HP {stats.MaxHealth:0}, contact damage {stats.ContactDamage:0}, " +
                     $"speed {stats.Speed:0.00} m/s, XP {stats.Experience:0}, hitbox r {radius:0.00} m, scale {scale:0.##}.");
         return new Built { Def = def, Prefab = no, Stats = stats, Frames = d.Frames, Framerate = d.Framerate };
+    }
+
+    /// <summary>
+    /// The Leapling's charge-up leap clip: a second, hidden model next to the main one (a sibling, so the game's
+    /// animation-speed handler on the main model leaves it alone). FrogMotion shows it during a leap.
+    /// </summary>
+    private static void AddLeapVisual(Transform visualsRoot, Transform visual, MeshRenderer main)
+    {
+        var clip = MonsterAssets.Load("Leapling_leap");
+        if (clip == null)
+        {
+            ModLog.Error("Leapling_leap.sbm is missing: Leaplings will not leap.");
+            return;
+        }
+
+        if (clip.Data.Frames != HopMotion.LeapFrames || Math.Abs(clip.Data.Framerate - HopMotion.Framerate) > 0.01f)
+            ModLog.Warn($"Leapling_leap.sbm has {clip.Data.Frames} frames at {clip.Data.Framerate} fps; the mod expects {HopMotion.LeapFrames} at {HopMotion.Framerate}.");
+        var go = new GameObject(LeapVisualName);
+        go.layer = visual.gameObject.layer;
+        go.transform.SetParent(visualsRoot, false);
+        go.transform.localPosition = visual.localPosition;
+        go.transform.localRotation = visual.localRotation;
+        go.transform.localScale = visual.localScale;
+        go.AddComponent<MeshFilter>().sharedMesh = clip.Mesh;
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = MonsterAssets.BuildClipMaterial(main.sharedMaterial, "Leapling_leap", clip);
+        r.shadowCastingMode = main.shadowCastingMode;
+        r.receiveShadows = main.receiveShadows;
+        r.renderingLayerMask = main.renderingLayerMask;
+        r.enabled = false;
+        ModLog.Info($"Leapling: leap clip ready ({clip.Data.Frames} frames, {clip.Data.LoopSeconds:0.00} s).");
     }
 
     private static Transform? FindVisual(Transform? root)

@@ -1,0 +1,315 @@
+namespace SpellBrigadeMonsters.Game;
+
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using SpellBrigadeMonsters.Core;
+using Unity.Netcode;
+using UnityEngine;
+
+/// <summary>
+/// Every player: where a Leapling's model is drawn. The game moves the Leapling itself (its root) at a steady speed;
+/// the model is drawn where the root was a moment ago, and that moment advances only while the frog is in the air
+/// (HopMotion.Hop), so the model sits still, then hops forward at an even speed, in time with the hop clip. It stays
+/// at most about a third of a second behind its hitbox. A leap swaps in the charge-up clip (a second renderer, see MonsterFactory) on a hop loop's
+/// first frame and carries the model from where it sits to the landing spot along HopMotion.Leap; afterwards the
+/// model waits on the landing spot until the root has caught up.
+/// </summary>
+[HarmonyPatch]
+internal static class FrogMotion
+{
+    private sealed class Frog
+    {
+        public EnemyNavigationController Nav = null!;
+        public ulong NetId;
+        public Transform Root = null!, VisRoot = null!, Visual = null!, LeapVisual = null!;
+        public MeshRenderer MainRenderer = null!, LeapRenderer = null!;
+        public Vector3 BaseLocal;
+        public Quaternion BaseLocalRot;
+        public Vector3 Offset;
+        public Vector3 LastSample;
+        public bool HasSample;
+        public float LastPhase;
+        public readonly RootTrack Track = new();
+
+        // leap
+        public bool Pending, Playing;
+        public double Start;
+        public Vector3 From, To;
+        public Quaternion Facing;
+        public float HoldUntil, TurnStart = -10f;
+        public Quaternion TurnFrom;
+        public float CheckAt = -1f;
+    }
+
+    private const float MaxOffset = 1.5f;
+    private static readonly float Lead = 1f - HopMotion.SlideEnd; // the model lags least on landing       // the model never trails its hitbox by more than this while hopping
+    private const float HoldSeconds = 1.5f;     // after a leap the model may wait this long for the root to arrive
+    private const float TurnSeconds = 0.25f;
+
+    private static readonly Dictionary<IntPtr, Frog> Frogs = new();
+    private static readonly Dictionary<ulong, Frog> ById = new();
+    private static readonly List<IntPtr> Gone = new();
+    private static int _seen;
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(EnemyNavigationController), nameof(EnemyNavigationController.OnNetworkSpawn))]
+    private static void OnSpawn(EnemyNavigationController __instance)
+    {
+        try
+        {
+            var enemy = __instance.GetComponent<Enemy>();
+            if (enemy == null || (int)enemy.enemyType != Monsters.Leapling.EnemyType || enemy.visualsRoot == null) return;
+            var visual = enemy.visualsRoot.Find(Monsters.Leapling.Name + "_Visual");
+            var leap = enemy.visualsRoot.Find(MonsterFactory.LeapVisualName);
+            if (visual == null || leap == null)
+            {
+                ModLog.WarnOnce("frog-parts", "Leapling: model parts not found; it hops in place and does not leap.");
+                return;
+            }
+
+            var f = new Frog
+            {
+                Nav = __instance, NetId = __instance.NetworkObjectId, Root = __instance.transform, VisRoot = enemy.visualsRoot,
+                Visual = visual, LeapVisual = leap, MainRenderer = visual.GetComponent<MeshRenderer>(), LeapRenderer = leap.GetComponent<MeshRenderer>(),
+                BaseLocal = Vector3.zero, BaseLocalRot = visual.localRotation,
+            };
+            Reset(f);
+            Frogs[__instance.Pointer] = f;
+            ById[f.NetId] = f;
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("frog-spawn", ex, Time.realtimeSinceStartup);
+        }
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(EnemyNavigationController), nameof(EnemyNavigationController.OnNetworkDespawn))]
+    private static void OnDespawn(EnemyNavigationController __instance)
+    {
+        if (!Frogs.TryGetValue(__instance.Pointer, out var f)) return;
+        Frogs.Remove(__instance.Pointer);
+        if (ById.TryGetValue(f.NetId, out var g) && g == f) ById.Remove(f.NetId);
+        try
+        {
+            Reset(f);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("frog-despawn", ex, Time.realtimeSinceStartup);
+        }
+    }
+
+    /// <summary>Back to the plain hop: main model on, leap model off, model on its root (spawned objects are pooled).</summary>
+    private static void Reset(Frog f)
+    {
+        f.Pending = f.Playing = false;
+        f.Offset = Vector3.zero;
+        f.HasSample = false;
+        f.Track.Clear();
+        f.HoldUntil = 0f;
+        f.TurnStart = -10f;
+        if (f.Visual != null && !f.Visual.WasCollected)
+        {
+            f.Visual.localPosition = f.BaseLocal;
+            f.Visual.localRotation = f.BaseLocalRot;
+        }
+
+        if (f.MainRenderer != null && !f.MainRenderer.WasCollected) f.MainRenderer.enabled = true;
+        if (f.LeapRenderer != null && !f.LeapRenderer.WasCollected) f.LeapRenderer.enabled = false;
+    }
+
+    /// <summary>
+    /// A leap order: from the host's own HopDriver (local, given on a leap clip start, so it plays at once), or the
+    /// host's message on a client (which starts at its own next leap clip start, at most 1.4 s later).
+    /// </summary>
+    public static bool Order(LeapOrder order, bool local)
+    {
+        if (!ById.TryGetValue(order.NetworkObjectId, out var f) || f.Playing || f.Pending) return false;
+        double now = Time.timeSinceLevelLoad;
+        double last = HopMotion.LastClipStart(now, HopMotion.LeapSeconds);
+        f.Start = local && now - last < 0.1 ? last : HopMotion.NextClipStart(now, HopMotion.LeapSeconds);
+        f.To = new Vector3(order.X, order.Y, order.Z);
+        f.Pending = true;
+        return true;
+    }
+
+    public static void Tick()
+    {
+        if (Frogs.Count == 0) return;
+        double t = Time.timeSinceLevelLoad;
+        float now = Time.time;
+        float phase = HopMotion.Phase(t, HopMotion.Framerate, HopMotion.HopFrames);
+        float progress = HopMotion.Hop.Progress(phase);
+        foreach (var kv in Frogs)
+        {
+            var f = kv.Value;
+            if (f.Root == null || f.Root.WasCollected || f.Visual == null || f.Visual.WasCollected || f.LeapVisual == null || f.LeapVisual.WasCollected)
+            {
+                Gone.Add(kv.Key);
+                continue;
+            }
+
+            var root = f.Root.position;
+            f.Track.Add(t, root);
+            var home = f.VisRoot.TransformPoint(f.BaseLocal); // where the game would draw the model
+            var lift = home - root;                          // the model's offset from its root (0 for our prefab)
+
+            if (f.Pending && t >= f.Start) BeginLeap(f, lift);
+            if (f.Playing)
+            {
+                float u = (float)((t - f.Start) / HopMotion.LeapSeconds);
+                if (u < 1f)
+                {
+                    float p = HopMotion.Leap.Progress(u);
+                    var air = Vector3.Lerp(f.From, f.To, p);
+                    f.Visual.SetPositionAndRotation(air, f.Facing);
+                    f.LeapVisual.SetPositionAndRotation(air, f.Facing);
+                    f.LeapVisual.localScale = f.Visual.localScale;
+                    continue;
+                }
+
+                EndLeap(f, root + lift, now);
+            }
+
+            // the leap model shows only during a leap, whatever else switches renderers on
+            if (f.LeapRenderer.enabled) f.LeapRenderer.enabled = false;
+
+            // hop: draw the root's position from a moment ago that only advances during the hop
+            float lag = (phase - progress + Lead) * HopMotion.Period;
+            var sample = f.Track.At(t - lag) + lift;
+            if (!f.HasSample)
+            {
+                f.LastSample = sample;
+                f.HasSample = true;
+            }
+
+            var step = sample - f.LastSample;
+            step.y = 0f;
+            f.LastSample = sample;
+            float p0 = phase < f.LastPhase ? 0f : HopMotion.Hop.Progress(f.LastPhase);
+            f.LastPhase = phase;
+            float rest = 1f - p0;
+            float share = rest > 1e-4f ? Mathf.Clamp01((progress - p0) / rest) : 0f;
+            // around a leap the root may jump to the landing spot before (client) or after (host) the model gets
+            // there: the model then stays where it is instead of sliding after it
+            bool leapNear = f.Pending || now < f.HoldUntil;
+            if (leapNear && (step.magnitude > 2f || f.Offset.magnitude > 0.5f)) f.Offset -= step; // hold still
+            else f.Offset *= 1f - share;                                                         // or catch up during the hop
+            f.Offset.y = 0f;
+            var pos = sample + f.Offset;
+            var away = pos - home;
+            away.y = 0f;
+            float max = leapNear ? 12f : MaxOffset;
+            if (away.magnitude > max) pos = home + away.normalized * max;
+            pos.y = home.y;
+
+            var natural = f.VisRoot.rotation * f.BaseLocalRot;
+            float k = (now - f.TurnStart) / TurnSeconds;
+            var rot = k < 1f ? Quaternion.Slerp(f.TurnFrom, natural, k * k * (3f - 2f * k)) : natural;
+            f.Visual.SetPositionAndRotation(pos, rot);
+
+            if (f.CheckAt > 0f && now >= f.CheckAt)
+            {
+                f.CheckAt = -1f;
+                var d = f.Root.position - f.To;
+                var m = f.Visual.position - f.To;
+                d.y = m.y = 0f;
+                ModLog.Info($"Leap seen: 0.5 s after landing the Leapling (hitbox) is {d.magnitude:0.00} m and its model {m.magnitude:0.00} m from the landing spot.");
+            }
+        }
+
+        foreach (var k in Gone)
+        {
+            if (Frogs.TryGetValue(k, out var f) && ById.TryGetValue(f.NetId, out var g) && g == f) ById.Remove(f.NetId);
+            Frogs.Remove(k);
+        }
+
+        Gone.Clear();
+    }
+
+    private static void BeginLeap(Frog f, Vector3 lift)
+    {
+        f.Pending = false;
+        f.Playing = true;
+        f.From = f.Visual.position;
+        f.To += lift;
+        var dir = f.To - f.From;
+        dir.y = 0f;
+        var local = Quaternion.Inverse(f.Root.rotation) * f.Visual.rotation;
+        f.Facing = dir.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(dir.normalized, Vector3.up) * local : f.Visual.rotation;
+        f.LeapVisual.SetPositionAndRotation(f.From, f.Facing);
+        f.LeapVisual.localScale = f.Visual.localScale;
+        f.LeapRenderer.enabled = true;
+        f.MainRenderer.enabled = false;
+        if (++_seen <= 3) ModLog.Info($"Leap seen {_seen}: charge-up starts, {dir.magnitude:0.0} m to the landing spot.");
+    }
+
+    /// <summary>Back to hopping, from the landing spot: the offset makes the model start there.</summary>
+    private static void EndLeap(Frog f, Vector3 home, float now)
+    {
+        f.Playing = false;
+        f.MainRenderer.enabled = true;
+        f.LeapRenderer.enabled = false;
+        float u = HopMotion.Phase(Time.timeSinceLevelLoad, HopMotion.Framerate, HopMotion.HopFrames);
+        float lag = (u - HopMotion.Hop.Progress(u) + Lead) * HopMotion.Period;
+        var sample = f.Track.At(Time.timeSinceLevelLoad - lag) + (home - f.Root.position);
+        f.Offset = f.To - sample;
+        f.Offset.y = 0f;
+        f.LastSample = sample;
+        f.HasSample = true;
+        f.LastPhase = u;
+        f.HoldUntil = now + HoldSeconds;
+        f.TurnFrom = f.Facing;
+        f.TurnStart = now;
+        if (_seen <= 3) f.CheckAt = now + 0.5f;
+    }
+
+    public static void Clear()
+    {
+        Frogs.Clear();
+        ById.Clear();
+    }
+}
+
+/// <summary>The last second of a root's positions, by shader time.</summary>
+internal sealed class RootTrack
+{
+    private const int Size = 512; // over a second even at 400 fps
+    private readonly double[] _t = new double[Size];
+    private readonly Vector3[] _p = new Vector3[Size];
+    private int _head, _count;
+
+    public void Clear() => _count = 0;
+
+    public void Add(double t, Vector3 p)
+    {
+        if (_count > 0 && t <= _t[_head]) { _p[_head] = p; return; }
+        _head = (_head + 1) % Size;
+        _t[_head] = t;
+        _p[_head] = p;
+        if (_count < Size) _count++;
+    }
+
+    /// <summary>Position at time t (linear between samples, clamped to the oldest/newest).</summary>
+    public Vector3 At(double t)
+    {
+        if (_count == 0) return Vector3.zero;
+        int i = _head;
+        if (t >= _t[i]) return _p[i];
+        for (int n = 1; n < _count; n++)
+        {
+            int j = (i - 1 + Size) % Size;
+            if (_t[j] <= t)
+            {
+                float k = (float)((t - _t[j]) / (_t[i] - _t[j]));
+                return Vector3.Lerp(_p[j], _p[i], k);
+            }
+
+            i = j;
+        }
+
+        return _p[i];
+    }
+}
