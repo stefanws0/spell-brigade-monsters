@@ -163,7 +163,7 @@ internal static class UrchinSpines
     }
 
     private static IntPtr DestroyPtr(EnemyProjectile p) => p.destroyCoroutine != null ? p.destroyCoroutine.Pointer : IntPtr.Zero;
-    private static bool _loggedDestroy0;
+    private static bool _loggedDestroy0, _loggedParent;
 
     private static readonly System.Collections.Generic.List<Flight> Flights = new();
 
@@ -327,10 +327,18 @@ internal static class UrchinSpines
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(EnemyProjectile), nameof(EnemyProjectile.HandleHit))]
-    private static void MarkHit(EnemyProjectile __instance)
+    private static void MarkHit(EnemyProjectile __instance, SpellTarget target)
     {
-        if (Ours.ContainsKey(__instance.Pointer)) Hit.Add(__instance.Pointer);
+        if (!Ours.TryGetValue(__instance.Pointer, out var info)) return;
+        Hit.Add(__instance.Pointer);
+        if (_hitLogs++ < 10)
+        {
+            string what = target != null && !target.WasCollected ? $"{target.transform.root.name} ({target.spellTargetType})" : "no target (an obstacle or the floor)";
+            ModLog.Info($"Urchin: a {(__instance.transform.Find(ShardVisualName) != null ? "shard" : "cluster spike")} hit {what} after {Time.time - info.born:0.00} s.");
+        }
     }
+
+    private static int _hitLogs;
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(EnemyProjectile), nameof(EnemyProjectile.StartFastDestroy))]
@@ -373,6 +381,19 @@ internal static class UrchinSpines
             var vis = __instance.transform.Find(SpineVisualName) ?? __instance.transform.Find(ShardVisualName);
             if (vis == null) return;
             Ours[__instance.Pointer] = (Time.time, config != null ? config.lifeTime : 6f);
+            // round 29: a spike in flight was destroyed 0.11 s after its urchin was killed: the game's spawner keeps
+            // its projectiles under the enemy, so they go with it. Ours fly free in the scene
+            var parent = __instance.transform.parent;
+            if (parent != null)
+            {
+                if (!_loggedParent)
+                {
+                    _loggedParent = true;
+                    ModLog.Info($"Urchin: the game spawns the spike under '{parent.name}' (root '{parent.root.name}'); it is moved out so it outlives its urchin.");
+                }
+
+                __instance.transform.SetParent(null, true);
+            }
             Hit.Remove(__instance.Pointer);
             if (Ours.Count > 512) Prune();
             var d = direction;

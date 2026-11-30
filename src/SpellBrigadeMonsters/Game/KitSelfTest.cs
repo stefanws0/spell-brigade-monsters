@@ -570,6 +570,7 @@ internal static class KitSelfTest
             float splitUntil = Time.realtimeSinceStartup + 7f;
             yield return (Func<bool>)(() => UrchinSpines.Splits > sp0 || Time.realtimeSinceStartup > splitUntil);
             yield return 0.1f;
+            Mark($"closeup urchin: {UrchinSpines.Splits - sp0} split(s) in the window, {UrchinSpines.Fired} set up so far, {UrchinSpines.Dropped} stopped so far, {UrchinSpines.InFlight()} spike/shard objects in flight");
             Check(UrchinSpines.InFlight() >= ModConfig.UrchinShards.Value, $"closeup-urchin-split: shards in flight ({UrchinSpines.InFlight()})");
             FramedCapture("closeup-urchin-split", At(urchin), urchin);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
