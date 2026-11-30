@@ -182,7 +182,9 @@ internal static class KitSelfTest
 
     private static IEnumerator Leap()
     {
-        // two rounds: a warm-up leap, then the judged one
+        // two rounds: a warm-up leap, then the judged one. Quiet: the player's spells freeze and knock frogs back,
+        // which locks their movement for a while (round 8: a frog still locked 0.5 s after landing, by the game)
+        Quiet(true);
         for (int round = 1; round <= 2; round++)
         {
             int begun = FrogMotion.LeapsBegun, checks = HopDriver.Checks;
@@ -207,11 +209,13 @@ internal static class KitSelfTest
         }
 
         HopDriver.TestHold = false;
+        Quiet(false);
         // 1.25 m: in the crowd round the player other mobs' bodies can stop the agent about 1 m short (round 5: 2 of
         // 12 leaps at 1.05 m); the model itself always lands on the spot
         Check(HopDriver.LastAgentMiss >= 0f && HopDriver.LastAgentMiss < 1.25f, $"pathfinding agent carried to the landing spot ({HopDriver.LastAgentMiss:0.00} m off at landing)");
         Check(HopDriver.LastRootMiss >= 0f && HopDriver.LastRootMiss < 2f, $"Leapling (hitbox) arrived at the landing spot ({HopDriver.LastRootMiss:0.00} m off 0.5 s after)");
-        Check(!HopDriver.LastStillLocked, "Leapling moves again after the leap");
+        Check(!HopDriver.LastOurLockHeld, "the mod released its movement lock after the leap");
+        Check(!HopDriver.LastStillLocked, $"Leapling moves again after the leap (movement {(HopDriver.LastStillLocked ? "locked, by " + (HopDriver.LastOurLockHeld ? "the mod" : "the game: freeze or knockback") : "free")})");
     }
 
     private static IEnumerator Trail()
@@ -221,6 +225,7 @@ internal static class KitSelfTest
         Quiet(true);
         yield return 1f;
         Capture("snail-trail");
+        Mark("trail bit: " + SnailTrail.DescribeOne());
         int faded0 = SnailTrail.Faded;
         int live0 = SnailTrail.Placed - faded0; // bits still out there when the window opens
         yield return life + 3f;
@@ -232,6 +237,17 @@ internal static class KitSelfTest
         Check(SnailTrail.Faded > faded0 || (live0 == 0 && SnailTrail.Placed == faded0 + live0),
             $"trail bits fade ({SnailTrail.Faded - faded0} in the last {life + 3f:0.#} s, {live0} were out when it started)");
         Check(old == 0, $"no trail bit lives longer than {life + 2.5f:0.#} s ({old} do)");
+        // a fresh snail on open ground (the first one is stuck in the crowd round the player): its trail by eye
+        var me = LocalPlayer();
+        if (me != null)
+        {
+            Quiet(true);
+            SpawnTough(me.position, (Monsters.Shellsnail, 90f, 11f));
+            yield return 4f;
+            Capture("snail-trail-open-ground");
+            Quiet(false);
+        }
+
         Mark($"upright guard: {Upright.Count} models watched, corrected {Upright.Corrections}x, worst tilt {Upright.WorstTilt:0} deg (see the log for what tilted them)");
     }
 

@@ -250,8 +250,9 @@ internal static class HopDriver
         Checks++;
         LastRootMiss = b.magnitude;
         LastStillLocked = nav.IsMovementLocked();
+        LastOurLockHeld = h.Locked;
         ModLog.Info($"Leap {h.Number} check: 0.5 s after landing the pathfinding agent is {a.magnitude:0.00} m and the Leapling {b.magnitude:0.00} m " +
-                    $"from the landing spot; movement {(nav.IsMovementLocked() ? "still LOCKED" : "free")}.");
+                    $"from the landing spot; movement {(nav.IsMovementLocked() ? (h.Locked ? "still LOCKED by the mod" : "locked by the game (freeze or knockback)") : "free")}.");
     }
 
     public static void Clear() => Hoppers.Clear();
@@ -261,6 +262,7 @@ internal static class HopDriver
     public static float LastAgentMiss { get; private set; } = -1f;
     public static float LastRootMiss { get; private set; } = -1f;
     public static bool LastStillLocked { get; private set; }
+    public static bool LastOurLockHeld { get; private set; }
 
     /// <summary>Self-test: no leaps until LeapSoon.</summary>
     public static bool TestHold;

@@ -248,4 +248,22 @@ internal static class SnailTrail
         foreach (var k in Gone) TrailBySnail.Remove(k);
         Gone.Clear();
     }
+
+    /// <summary>Self-test: where one live trail bit is and what it draws (the bits were hard to see in captures).</summary>
+    public static string DescribeOne()
+    {
+        foreach (var kv in Born)
+        {
+            var seg = kv.Value.seg;
+            if (seg == null || seg.WasCollected || !seg.gameObject.activeInHierarchy) continue;
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"bit at {seg.transform.position}, scale {seg.transform.lossyScale}, age {Time.time - kv.Value.born:0.0} s; renderers: ");
+            foreach (var r in seg.GetComponentsInChildren<Renderer>(true))
+                sb.Append($"{r.name} {r.GetIl2CppType().Name} {(r.enabled && r.gameObject.activeInHierarchy ? "on" : "OFF")} size {r.bounds.size} mat {(r.sharedMaterial != null ? r.sharedMaterial.name : "none")}; ");
+            sb.Append(" | ").Append(MonsterFactory.Describe(seg.transform));
+            return sb.ToString();
+        }
+
+        return "no live trail bit";
+    }
 }

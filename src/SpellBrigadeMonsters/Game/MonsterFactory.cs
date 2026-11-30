@@ -123,6 +123,7 @@ internal static class MonsterFactory
         if (def == Monsters.Leapling) AddLeapVisual(enemy.visualsRoot, visual, renderer);
         if (def != Monsters.Leapling && def != Monsters.Shellsnail) ModLog.Info($"{def.Name}: {donor.name} looks like: {Describe(go.transform)}");
         if (def == Monsters.Urchin) UrchinSpines.Setup(go, _holder.transform);
+        if (def == Monsters.Sporecap) SporeCloud.Setup(go, _holder.transform);
 
         // ---- hitbox: one trigger sphere on the root, like every vanilla mob
         var d = assets.Data;
