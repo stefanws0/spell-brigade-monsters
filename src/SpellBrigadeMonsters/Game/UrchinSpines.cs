@@ -56,7 +56,7 @@ internal static class UrchinSpines
         }
 
         ModLog.Info($"Urchin: the Spitter's projectile: {MonsterFactory.Describe(blob.transform)}");
-        var spine = MakeSpine(blob, holder, SpineName, SpineVisualName, 0.9f);
+        var spine = MakeSpine(blob, holder, SpineName, SpineVisualName, 0.81f); // Stefan 30 Nov: 10 % smaller than 0.9
         _shardPrefab = MakeSpine(blob, holder, ShardName, ShardVisualName, 0.5f);
         spawner.projectilePrefab = spine;
         ModLog.Info($"Urchin: cluster spike and shard projectiles ready (material shader {SpineMaterial(null)?.shader?.name ?? "none"}).");
@@ -95,7 +95,26 @@ internal static class UrchinSpines
 
         if (_spikeMat.HasProperty("_Smoothness")) _spikeMat.SetFloat("_Smoothness", 0.45f); // a glassy glint
         if (_spikeMat.HasProperty("_Cull")) _spikeMat.SetFloat("_Cull", 0f); // both sides: safe whatever the winding
+        _spikeMat.EnableKeyword("_EMISSION");
         return _spikeMat;
+    }
+
+    private static Material? _shardMat;
+
+    /// <summary>
+    /// Shards are half the size, so the mother spike's warm glint and glowing tip hardly showed on them (Stefan 30 Nov:
+    /// "doesn't have the yellow effects like on the teeth"). Same texture, a stronger golden glow from the tip.
+    /// </summary>
+    private static Material? ShardMaterial(Material? from)
+    {
+        if (_shardMat != null) return _shardMat;
+        var spike = SpikeMaterial(from);
+        if (spike == null) return null;
+        _shardMat = new Material(spike) { name = "UrchinSpikeShard", hideFlags = HideFlags.HideAndDontSave };
+        if (_shardMat.HasProperty("_EmissionColor")) _shardMat.SetColor("_EmissionColor", new Color(1.0f, 0.78f, 0.38f));
+        if (_shardMat.HasProperty("_Smoothness")) _shardMat.SetFloat("_Smoothness", 0.6f);
+        _shardMat.EnableKeyword("_EMISSION");
+        return _shardMat;
     }
 
     public const string ShardName = "Urchin_SpineShard";
@@ -123,7 +142,8 @@ internal static class UrchinSpines
         vis.transform.localScale = model != null ? new Vector3(0.8f * scale, 0.8f * scale, 1.3f * scale) : new Vector3(scale * 1.6f, scale * 1.6f, scale * 1.6f);
         vis.AddComponent<MeshFilter>().sharedMesh = model ?? SpineMesh();
         var mr = vis.AddComponent<MeshRenderer>();
-        mr.sharedMaterial = model != null ? SpikeMaterial(baseMat) ?? SpineMaterial(baseMat) : SpineMaterial(baseMat);
+        bool shard = visualName == ShardVisualName;
+        mr.sharedMaterial = model != null ? (shard ? ShardMaterial(baseMat) : SpikeMaterial(baseMat)) ?? SpineMaterial(baseMat) : SpineMaterial(baseMat);
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         AddTrail(vis, scale);
         return spine;

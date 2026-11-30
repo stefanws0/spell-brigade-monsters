@@ -46,6 +46,9 @@ internal static class FrogMotion
         public Vector3 Drawn;      // where the model was drawn last frame (hop and leap)
         public bool HasDrawn;
         public float LeapEndedAt = -10f;
+        public readonly List<GameObject> Warnings = new(); // its landing warning and blob shadow while a leap is on
+        public HealthContainer? Health;
+        public bool AbortChecked;
 
         // the game gives every mob its own animation offset (Enemy.InitializeAnimationOffset, through the
         // renderer's property block), so each frog's clip runs shifted by this many frames
@@ -78,7 +81,7 @@ internal static class FrogMotion
         f.AnimOffset = off;
     }
 
-    private static int _offsetLogs;
+    private static int _offsetLogs, _deathLogs;
 
     private const float MaxOffset = 1.5f;       // the model never trails its hitbox by more than this while hopping
     private static readonly float Lead = 1f - HopMotion.SlideEnd; // the model lags least on landing
@@ -114,6 +117,7 @@ internal static class FrogMotion
                 Visual = visual, LeapVisual = leap, MainRenderer = visual.GetComponent<MeshRenderer>(), LeapRenderer = leap.GetComponent<MeshRenderer>(),
                 BaseLocal = Vector3.zero, BaseLocalRot = visual.localRotation,
             };
+            f.Health = __instance.GetComponent<HealthContainer>();
             Reset(f);
             Frogs[__instance.Pointer] = f;
             ById[f.NetId] = f;
@@ -144,6 +148,8 @@ internal static class FrogMotion
     /// <summary>Back to the plain hop: main model on, leap model off, model on its root (spawned objects are pooled).</summary>
     private static void Reset(Frog f)
     {
+        if (f.Warnings.Count > 0) WarningsCleared++;
+        ClearWarnings(f);
         f.Pending = f.Playing = false;
         f.Offset = Vector3.zero;
         f.HasSample = false;
@@ -210,6 +216,23 @@ internal static class FrogMotion
                 continue;
             }
 
+            // a frog killed during its crouch or leap: the warning goes at once and the leap is called off (Stefan
+            // 30 Nov: "when a frog is dead the red circle is still there"; "spawns a circle but doesn't jump")
+            bool dead = !f.Root.gameObject.activeInHierarchy || (f.Health != null && !f.Health.WasCollected && f.Health.CurrentHealth <= 0f);
+            if (dead)
+            {
+                if (f.Warnings.Count > 0 || f.Pending || f.Playing)
+                {
+                    WarningsCleared++;
+                    if (_deathLogs++ < 3) ModLog.Info($"Leapling died {(f.Playing ? "mid-leap" : f.Pending ? "before its leap started" : "just after landing")}: its landing warning is removed.");
+                    ClearWarnings(f);
+                    if (f.Playing) EndLeap(f, f.VisRoot.TransformPoint(f.BaseLocal), now);
+                    f.Pending = false;
+                }
+
+                continue;
+            }
+
             if (!f.Pending && !f.Playing) RefreshOffset(f, now);
             float phase = HopMotion.Phase(t, HopMotion.Framerate, HopMotion.HopFrames, f.AnimOffset);
             float progress = HopMotion.Hop.Progress(phase);
@@ -229,6 +252,26 @@ internal static class FrogMotion
                     f.DustDone = true;
                     Fx.Spawn("Leapling_LandingDust", Fx.Transparent("dust", Fx.RingTex), f.To, new Color(0.96f, 0.88f, 0.74f, 0.9f),
                         0.45f, 0.5f * f.Visual.localScale.x, 2.4f * f.Visual.localScale.x, fadeIn: 0.02f, fadeOut: 0.3f);
+                }
+
+                // the game can stop the frog itself mid-leap (frozen, stunned, knocked away): halfway through the air
+                // its hitbox should have covered a good part of the way; if it has hardly moved, the leap is called
+                // off instead of the model flying alone to a warning the frog never reaches
+                if (!f.AbortChecked && u >= (HopMotion.Leap.AirStart + HopMotion.Leap.AirEnd) * 0.5f)
+                {
+                    f.AbortChecked = true;
+                    var gone = f.Root.position - f.From;
+                    var whole = f.To - f.From;
+                    gone.y = whole.y = 0f;
+                    if (whole.magnitude > 1.5f && Vector3.Dot(gone, whole.normalized) < 0.1f * whole.magnitude)
+                    {
+                        Aborted++;
+                        if (Aborted <= 3) ModLog.Info($"Leapling leap called off mid-air: its hitbox moved {Vector3.Dot(gone, whole.normalized):0.00} of {whole.magnitude:0.00} m (the game held it: frozen, stunned or knocked back); warning removed.");
+                        ClearWarnings(f);
+                        f.To = root + lift;
+                        EndLeap(f, root + lift, now);
+                        continue;
+                    }
                 }
 
                 if (u < 1f)
@@ -364,6 +407,7 @@ internal static class FrogMotion
         f.LeapRenderer.SetPropertyBlock(_mpb);
         f.LeapRenderer.enabled = true;
         f.MainRenderer.enabled = false;
+        f.AbortChecked = false;
         LeapsBegun++;
         LeapEffects(f);
         if (_traceNext)
@@ -389,13 +433,16 @@ internal static class FrogMotion
         // that tightens onto the landing spot, and a faint fill that grows to meet it as the frog comes down
         float ringD = Mathf.Max(1.4f, 1.5f * s);
         var leapStart = Time.time;
-        bool game = DangerCircle.Show(f.To, ringD * 0.5f, untilLand);
-        if (!game) Fx.Ring("Leapling_LandingWarning", f.To, new Color(1f, 0.32f, 0.05f, 1f), untilLand, ringD * 1.35f, ringD, 0.12f,
-            fadeIn: 0.1f, fadeOut: 0.06f, lift: 0.01f);
-        if (!game) Fx.Ring("Leapling_LandingFill", f.To, new Color(1f, 0.22f, 0.04f, 0.3f), untilLand, 0f, ringD - 0.2f, 0f,
-            fadeIn: 0.05f, fadeOut: 0.06f, grow: () => { float u = Mathf.Clamp01((Time.time - leapStart) / untilLand); return u * u; });
+        ClearWarnings(f);
+        var circle = DangerCircle.Show(f.To, ringD * 0.5f, untilLand);
+        bool game = circle != null;
+        if (game) f.Warnings.Add(circle!);
+        if (!game) Keep(f, Fx.Ring("Leapling_LandingWarning", f.To, new Color(1f, 0.32f, 0.05f, 1f), untilLand, ringD * 1.35f, ringD, 0.12f,
+            fadeIn: 0.1f, fadeOut: 0.06f, lift: 0.01f)?.Go);
+        if (!game) Keep(f, Fx.Ring("Leapling_LandingFill", f.To, new Color(1f, 0.22f, 0.04f, 0.3f), untilLand, 0f, ringD - 0.2f, 0f,
+            fadeIn: 0.05f, fadeOut: 0.06f, grow: () => { float u = Mathf.Clamp01((Time.time - leapStart) / untilLand); return u * u; })?.Go);
         var frog = f;
-        Fx.Spawn("Leapling_BlobShadow", Fx.Transparent("shadow", Fx.DiscTex), f.From, new Color(0f, 0f, 0f, 0.5f),
+        var shadow = Fx.Spawn("Leapling_BlobShadow", Fx.Transparent("shadow", Fx.DiscTex), f.From, new Color(0f, 0f, 0f, 0.5f),
             HopMotion.LeapSeconds * HopMotion.Leap.SlideEnd, 0.95f * s, 0.95f * s, fadeIn: 0.1f, fadeOut: 0.1f,
             follow: () =>
             {
@@ -409,6 +456,33 @@ internal static class FrogMotion
                 float a = Mathf.Clamp01((frog.LeapU - HopMotion.Leap.AirStart) / (HopMotion.Leap.AirEnd - HopMotion.Leap.AirStart));
                 return 1f - 0.5f * 4f * a * (1f - a); // smallest at the top of the arc
             });
+        if (shadow != null) f.Warnings.Add(shadow.Go);
+    }
+
+    private static void Keep(Frog f, GameObject? go)
+    {
+        if (go != null) f.Warnings.Add(go);
+    }
+
+    /// <summary>Removes the frog's landing warning and shadow (it died, despawned, or its leap was called off).</summary>
+    private static void ClearWarnings(Frog f)
+    {
+        foreach (var go in f.Warnings)
+            if (go != null && !go.WasCollected) UnityEngine.Object.Destroy(go);
+        f.Warnings.Clear();
+    }
+
+    public static int WarningsCleared { get; private set; }
+    public static int Aborted { get; private set; }
+
+    /// <summary>Self-test: landing warnings / shadows still alive, over all frogs.</summary>
+    public static int LiveWarnings()
+    {
+        int n = 0;
+        foreach (var f in Frogs.Values)
+            foreach (var go in f.Warnings)
+                if (go != null && !go.WasCollected) n++;
+        return n;
     }
 
     private static void EndLeap(Frog f, Vector3 home, float now)

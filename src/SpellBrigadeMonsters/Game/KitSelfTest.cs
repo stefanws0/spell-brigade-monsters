@@ -244,6 +244,28 @@ internal static class KitSelfTest
             yield return 1.5f;
         }
 
+        // a frog killed during its crouch takes its landing warning with it (Stefan 30 Nov: circles left by dead frogs)
+        {
+            var me = LocalPlayer();
+            int begun = FrogMotion.LeapsBegun;
+            if (me != null)
+            {
+                SpawnTough(me.position, (Monsters.Leapling, 200f, 9f));
+                yield return 0.3f;
+                HopDriver.LeapSoon();
+                float until = Time.realtimeSinceStartup + 6f;
+                yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun || Time.realtimeSinceStartup > until);
+                var vis = FrogMotion.PlayingVisual();
+                var hc = vis != null ? vis.GetComponentInParent<EnemyHealthContainer>() : null;
+                int before = FrogMotion.LiveWarnings();
+                if (hc != null) hc.HealthDepleted(false);
+                yield return 0.25f;
+                Mark($"leap kill: a leaping frog was killed; warnings before {before}, after {FrogMotion.LiveWarnings()}, cleared {FrogMotion.WarningsCleared}");
+                Check(hc != null && before > 0, $"a leaping frog was found and killed ({before} warnings up)");
+                Check(FrogMotion.LiveWarnings() == 0, $"its landing warning is gone once it dies ({FrogMotion.LiveWarnings()} left)");
+            }
+        }
+
         HopDriver.TestHold = false;
         Quiet(false);
         int leapSlides = FrogMotion.Slides - leapSlides0, leapsN = FrogMotion.LeapsBegun - leaps0;

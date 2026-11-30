@@ -77,11 +77,11 @@ internal static class DangerCircle
 
     private static int _logged;
 
-    /// <summary>Show the game's warning circle at `at` (radius in metres) for `seconds`. False if not available.</summary>
-    public static bool Show(Vector3 at, float radius, float seconds)
+    /// <summary>Show the game's warning circle at `at` (radius in metres) for `seconds`. Null if not available.</summary>
+    public static GameObject? Show(Vector3 at, float radius, float seconds)
     {
         var prefab = Prefab();
-        if (prefab == null) return false;
+        if (prefab == null) return null;
         try
         {
             var ind = UnityEngine.Object.Instantiate(prefab, at + Vector3.up * 0.02f, prefab.transform.rotation);
@@ -95,12 +95,12 @@ internal static class DangerCircle
                 ModLog.Info($"Leapling landing warning shown: radius {radius:0.00} m for {seconds:0.00} s; scale after Trigger {ind.transform.localScale}, drawn bounds {b.size}.");
             }
 
-            return true;
+            return ind.gameObject;
         }
         catch (Exception ex)
         {
             ModLog.ErrorThrottled("danger-circle-show", ex, Time.realtimeSinceStartup);
-            return false;
+            return null;
         }
     }
 

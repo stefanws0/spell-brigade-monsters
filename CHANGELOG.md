@@ -34,3 +34,6 @@
 - Leapling no longer teleports or trails behind: the model never jumps; any gap (knockback, speed buffs, the end of a leap) closes as a quick slide at up to 9 m/s. After a leap it waits at most 0.4 s on the landing spot (was 1.5 s, after which it snapped to its hitbox). Logged as "would have jumped ... slides there instead".
 - Landing warning uses the game's own CircleDangerIndicator (the circle a vanilla diving enemy's attack shows), found on the game's prefabs; our crisp ring is only the fallback.
 - Self-test: hop and leap steps check the catch-up slides; the leap checks look for the game's warning circle.
+- Leapling landing warning and blob shadow belong to their frog: removed at once when it dies or despawns (they lingered on dead frogs). If the game holds the frog mid-leap (frozen, stunned, knocked back) the leap is called off and the warning removed, so no warning without a jump.
+- Urchin cluster spike 10 % smaller (0.81). Shards get their own material with a stronger golden glow from the tip so they read like the big spike; emission keyword enabled on both.
+- Self-test 720: kills a frog during its leap and checks its warning is gone.
