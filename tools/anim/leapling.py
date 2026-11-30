@@ -72,7 +72,7 @@ BACK_EXT = Curve([(0.0, 1.0), (0.31, 1.0), (0.50, 1.0), (0.70, 0.0), (0.80, 0.0)
 FRONT_FOLD = Curve([(0.0, 0.0), (0.20, 0.0), (0.29, 1.0), (0.48, 1.0), (0.60, 0.0), (0.90, 0.0)], tension=0.3)
 FRONT_REACH = Curve([(0.0, 0.0), (0.52, 0.0), (0.68, 1.0), (0.76, 1.0), (0.84, 0.0)], tension=0.3)
 BACK_EXT_DIR = np.array([0.0, 0.10, -1.0])    # body space: straight back along the body line
-BACK_EXT_K = 1.75                              # extended leg length / folded hip-foot distance
+BACK_EXT_K = 1.12                              # extended leg reach (legs stay solid: no big stretch)
 SLIDE = 0.07                                   # planted feet slip back this far (each way) while on the ground
 
 
@@ -126,7 +126,7 @@ def leg_local(hip, foot_rest, foot_target, kmax=1.6):
     r = foot_rest - hip
     t = foot_target - hip
     k = np.linalg.norm(t) / np.linalg.norm(r)
-    k = float(np.clip(k, 0.6, kmax))
+    k = float(np.clip(k, 0.9, kmax))
     M3 = rot_between(r, t) @ axis_scale(r, k)
     M = np.eye(4)
     M[:3, :3] = M3
@@ -236,7 +236,7 @@ def build(mesh, albedo):
                 re = float(np.clip(FRONT_REACH(x), 0, 1))
                 air_target = foot + fo * np.array([0.03 * s, 0.13, -0.24]) + re * np.array([0, -0.03, 0.10])
             target = plant * planted_body(x, foot, t_on, t_off) + (1 - plant) * air_target
-            mats.append(B @ leg_local(hip, foot, target, kmax=1.9 if back else 1.5))
+            mats.append(B @ leg_local(hip, foot, target, kmax=1.15 if back else 1.12))
         mats = np.stack(mats)
         rest = p.copy()
         rest[:, 1] += jig[f] * belly_w * -1.0

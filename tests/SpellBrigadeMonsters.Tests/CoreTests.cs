@@ -175,3 +175,31 @@ public class WaveMixTests
         Assert.Equal(o, WaveMix.PackOffsets(7, 0.9f, 42));
     }
 }
+
+public class HopMotionTests
+{
+    [Fact]
+    public void AveragesOneSoTheConfiguredSpeedStaysTheAverage()
+    {
+        double sum = 0;
+        const int n = 1000;
+        for (int i = 0; i < n; i++) sum += HopMotion.SpeedFactor((i + 0.5f) / n);
+        Assert.InRange(sum / n, 0.99, 1.01);
+    }
+
+    [Theory]
+    [InlineData(0.0f)]
+    [InlineData(0.1f)]
+    [InlineData(0.9f)]
+    public void StandsStillWhileSitting(float u) => Assert.Equal(0f, HopMotion.SpeedFactor(u));
+
+    [Fact]
+    public void FastestInTheAir() => Assert.True(HopMotion.SpeedFactor(0.5f) > 1.5f);
+
+    [Fact]
+    public void PhaseFollowsShaderTime()
+    {
+        Assert.Equal(0.5f, HopMotion.Phase(0.35, 40f, 28), 3);   // 14 of 28 frames
+        Assert.Equal(0.25f, HopMotion.Phase(0.7 + 0.175, 40f, 28), 3); // wraps
+    }
+}

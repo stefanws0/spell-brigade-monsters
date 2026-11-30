@@ -48,7 +48,7 @@ internal static class ModConfig
     public static void Init(ConfigFile cfg)
     {
         Shellsnail = MonsterConfig.Bind(cfg, "Shellsnail", "Snipjaw", share: 0.03f, fromWave: 4, hp: 3f, dmg: 1.5f, speed: 0.6f, xp: 2.5f, scale: 0.75f);
-        Leapling = MonsterConfig.Bind(cfg, "Leapling", "Crabling", share: 0.02f, fromWave: 2, hp: 0.6f, dmg: 1f, speed: 1.4f, xp: 1f);
+        Leapling = MonsterConfig.Bind(cfg, "Leapling", "Crabling", share: 0.02f, fromWave: 2, hp: 0.6f, dmg: 1f, speed: 1.0f, xp: 1f);
         LeaplingPackSize = cfg.Bind("Leapling", "PackSize", 5,
             new ConfigDescription("Leaplings arrive in packs: when the wave picks one, this many spawn together. Host only.", new AcceptableValueRange<int>(1, 12)));
         DebugHotkey = cfg.Bind("Debug", "Hotkey", false,

@@ -19,6 +19,8 @@ internal static class MonsterFactory
         public MonsterDef Def = null!;
         public NetworkObject Prefab = null!;
         public MonsterStats Stats;
+        public int Frames;
+        public float Framerate;
     }
 
     public static readonly Dictionary<int, Built> ByType = new();
@@ -151,6 +153,8 @@ internal static class MonsterFactory
             if (agent != null)
             {
                 agent.speed = stats.Speed;
+                // the Leapling hops: it must stop and go within a few frames (HopDriver), not ease in over a second
+                if (def == Monsters.Leapling) agent.acceleration = Mathf.Max(agent.acceleration, 60f);
                 agent.radius = agent.radius * Mathf.Clamp(radius / Mathf.Max(0.05f, donorRadius), 0.5f, 3f);
             }
 
@@ -161,7 +165,7 @@ internal static class MonsterFactory
         no.GlobalObjectIdHash = def.PrefabHash; // re-checked against the game's prefabs in Register
         ModLog.Info($"{def.Name} (EnemyType {def.EnemyType}) built from {donor.name}: base HP {stats.MaxHealth:0}, contact damage {stats.ContactDamage:0}, " +
                     $"speed {stats.Speed:0.00} m/s, XP {stats.Experience:0}, hitbox r {radius:0.00} m, scale {scale:0.##}.");
-        return new Built { Def = def, Prefab = no, Stats = stats };
+        return new Built { Def = def, Prefab = no, Stats = stats, Frames = d.Frames, Framerate = d.Framerate };
     }
 
     private static Transform? FindVisual(Transform? root)

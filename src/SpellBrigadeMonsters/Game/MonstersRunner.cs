@@ -28,6 +28,15 @@ public class MonstersRunner : MonoBehaviour
             ModLog.ErrorThrottled("factory", ex, real);
         }
 
+        try
+        {
+            HopDriver.Tick();
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("hop", ex, real);
+        }
+
         if (!ModConfig.DebugHotkey.Value) return;
         try
         {

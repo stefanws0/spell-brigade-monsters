@@ -3,7 +3,7 @@
 Two new enemies join the waves:
 
 - **Shellsnail**: a big snail with a spiked shell. Slow, three times a Snipjaw's health, hits harder on contact. From wave 4.
-- **Leapling**: a small frog-like hopper. Fast and fragile, and always arrives in a pack of five. From wave 2.
+- **Leapling**: a small frog-like hopper. It moves in real hops (sits, jumps, lands). Fragile, and always arrives in a pack of five. From wave 2.
 
 Both use the game's own enemy systems (elements, corruption, freezing, XP drops), so they behave like the vanilla mobs.
 

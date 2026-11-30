@@ -14,6 +14,12 @@ The hop loop (`tools/anim/leapling.py`) follows the four phases described in fro
 Timing in the loop: 0.7 s (28 frames at 40 fps); take-off 0.20-0.30, airborne 0.30-0.76, landing 0.76-0.82.
 In the air the legs trail behind instead of dangling, and the body pitches up at take-off and down at landing.
 
+Movement follows the hop (`Core/HopMotion.cs`, `Game/HopDriver.cs`, host only): the navigator's speed multiplier is
+the game's own multiplier times a hop factor (0 while sitting, a push at take-off, full speed in the air, a short
+slide on landing; averages 1). The phase is the shader's own (Time.timeSinceLevelLoad x framerate), so all Leaplings
+hop in step. Co-op clients see the host's movement through the game's snapshot delay, so their hops can be a little
+out of step with the animation.
+
 Sources:
 - Jumping in frogs, review of the jump phases: https://pmc.ncbi.nlm.nih.gov/articles/PMC6170761
 - Fore- and hindlimb cooperation in Rana dybowskii vs Xenopus ("hands-belly-feet" landing): https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8216972/
