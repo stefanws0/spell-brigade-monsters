@@ -20,4 +20,5 @@
 - Leap: a long frame (hitch or screenshot) no longer leaves the frog short of its landing spot (round 15: 3 frames in a leap, 2 m short); the per-frame step grows with the frame time. Self-test 760 follows the leap model itself.
 - Sporecap: the burst no longer fires when a Sporecap spawns (the game briefly switches on a pooled cloud then); it waits for a cloud that stays on. Self-test 760 picks spots with a clear way to the player and waits for the Sporecap to really die.
 - Ground markers (landing ring, blob shadow, dust, slime, spore rings) and spine trails now draw as sprites on the default sprite material: the runtime URP Unlit transparent material never showed in game. Lifted 8 cm above the NavMesh. Self-test 720 checks the markers are on screen at take-off.
+- Leap warning ring is bigger and fully saturated red-orange; self-test 760 starts with an effects probe shot (four test markers drawn four ways) to find out which way of drawing shows.
 - Config per monster: on/off, spawn share, first wave, health/damage/speed/XP multipliers, visual scale (Shellsnail defaults to 0.75, about a Snipjaw's bulk); Leapling pack size; debug spawn hotkey.

@@ -415,9 +415,21 @@ internal static class KitSelfTest
         Api?.GetMethod("HideLootBeams")?.Invoke(null, new object[] { true }); // kit 0.3.12+, read by Loot Beams; resets at step end
         Vector3? At(Transform? t) => t != null && !t.WasCollected ? t.position + Vector3.up * 0.5f : null;
 
+
         // Shellsnail: walks across open ground, slime behind it
         int cleared = ClearEnemies();
         yield return 1f; // spells already in flight land first
+        // which way of drawing ground markers shows at all (round 16-18: none of the decals could be seen)
+        {
+            var (probe, info) = Fx.Probe(me.position);
+            Mark("fx probe: " + info);
+            Follow(me, CloseDistance + 3f);
+            yield return 0.6f;
+            Mark("fx probe: " + Fx.VisibilityOf(probe));
+            Capture("closeup-fx-probe");
+            yield return 0.2f;
+            foreach (var o in probe) if (o != null) UnityEngine.Object.Destroy(o);
+        }
         float yaw = OpenYaw(me.position, 90f, 10f);
         var before = Existing();
         SpawnTough(me.position, (Monsters.Shellsnail, yaw, 10f));
@@ -508,7 +520,13 @@ internal static class KitSelfTest
         if (victim != null) Follow(victim, CloseDistance + 3f);
         int b0 = SporeCloud.Bursts;
         Vector3 lastSeen = Around(me.position, yaw, 3f);
-        Quiet(false);
+        // the kill: Quiet (kit 0.3.12+) blocks player damage, so end it through the game's own death path
+        yield return 0.8f;
+        if (victim != null && !victim.WasCollected) lastSeen = victim.position;
+        var hcv = victim != null && !victim.WasCollected ? victim.GetComponent<EnemyHealthContainer>() : null;
+        if (hcv != null) hcv.HealthDepleted(false);
+        else Quiet(false);
+        Mark($"showcase: Sporecap killed through {(hcv != null ? "HealthDepleted" : "the player's spells")}");
         float cloudUntil = Time.realtimeSinceStartup + 12f;
         bool Alive() => victim != null && !victim.WasCollected && victim.gameObject.activeInHierarchy;
         yield return (Func<bool>)(() =>

@@ -205,6 +205,64 @@ internal static class Fx
     /// <summary>Height above the NavMesh: the painted ground sits a little above it, grass tufts higher still.</summary>
     private const float Lift = 0.08f;
 
+    /// <summary>Self-test: four 2 m test markers round `at`, one per way of drawing, to see which shows in a capture:
+    /// left = flat sprite 8 cm up, right = flat sprite 60 cm up, top = upright sprite, bottom = flat mesh quad on a
+    /// copy of the sprite material. Returns them (destroy after) and a log line.</summary>
+    public static (List<GameObject> objs, string info) Probe(Vector3 at)
+    {
+        var objs = new List<GameObject>();
+        var sb = new System.Text.StringBuilder();
+        var sp = SpriteOf(RingTex);
+        GameObject Sprite(string n, Vector3 p, Quaternion r, Color c)
+        {
+            var go = new GameObject(n);
+            go.transform.position = p;
+            go.transform.rotation = r;
+            go.transform.localScale = new Vector3(2f, 2f, 1f);
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = sp;
+            sr.color = c;
+            objs.Add(go);
+            return go;
+        }
+
+        Sprite("SBM_Probe_FlatLow", at + new Vector3(-2.2f, 0.08f, 0f), Quaternion.Euler(90f, 0f, 0f), new Color(1f, 0.1f, 0.1f, 1f));
+        Sprite("SBM_Probe_FlatHigh", at + new Vector3(2.2f, 0.6f, 0f), Quaternion.Euler(90f, 0f, 0f), new Color(0.1f, 1f, 0.1f, 1f));
+        var cam = Camera.main;
+        Sprite("SBM_Probe_Upright", at + new Vector3(0f, 1f, 2.2f), cam != null ? cam.transform.rotation : Quaternion.identity, new Color(0.2f, 0.4f, 1f, 1f));
+        var quad = new GameObject("SBM_Probe_MeshQuad");
+        quad.transform.position = at + new Vector3(0f, 0.08f, -2.2f);
+        quad.transform.localScale = new Vector3(2f, 1f, 2f);
+        quad.AddComponent<MeshFilter>().sharedMesh = Quad();
+        var mr = quad.AddComponent<MeshRenderer>();
+        var baseMat = SpriteMaterial();
+        if (baseMat != null)
+        {
+            var m = new Material(baseMat) { name = "SBM_ProbeQuadMat", mainTexture = RingTex };
+            m.color = new Color(1f, 1f, 0.1f, 1f);
+            mr.sharedMaterial = m;
+        }
+        objs.Add(quad);
+        foreach (var o in objs)
+        {
+            var r = o.GetComponent<Renderer>();
+            sb.Append($"{o.name}: pos {o.transform.position}, bounds {r.bounds.size}, mat {(r.sharedMaterial != null ? r.sharedMaterial.name + "/" + r.sharedMaterial.shader?.name + " q" + r.sharedMaterial.renderQueue : "none")}; ");
+        }
+
+        // where the ground really is under `at` (a ray down from 5 m)
+        if (Physics.Raycast(at + Vector3.up * 5f, Vector3.down, out var hit, 10f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            sb.Append($"ground ray hit {hit.collider.name} at y {hit.point.y:0.00} (NavMesh/at y {at.y:0.00})");
+        else sb.Append("ground ray hit nothing");
+        return (objs, sb.ToString());
+    }
+
+    public static string VisibilityOf(List<GameObject> objs)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var o in objs) if (o != null) sb.Append($"{o.name} visible {o.GetComponent<Renderer>().isVisible}; ");
+        return sb.ToString();
+    }
+
     /// <summary>Self-test: decals currently drawn by some camera.</summary>
     public static int VisibleDecals()
     {
