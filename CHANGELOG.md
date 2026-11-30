@@ -1,0 +1,8 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+- Shellsnail (EnemyType 1000, cloned from the Snipjaw): slow tank with a slithering loop (pedal wave, riding shell, swaying eye stalks).
+- Leapling (EnemyType 1001, cloned from the Crabling): fast hopper in packs, with a crouch / launch / tuck / land-squash hop loop.
+- Both animated with baked vertex animation in the game's own format and shader; spawn through the game's wave picker.
+- Config per monster: on/off, spawn share, first wave, health/damage/speed/XP multipliers, visual scale; Leapling pack size; debug spawn hotkey.

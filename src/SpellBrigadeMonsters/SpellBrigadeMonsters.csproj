@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>SpellBrigadeMonsters</AssemblyName>
+    <RootNamespace>SpellBrigadeMonsters</RootNamespace>
+    <Version>0.1.0</Version>
+    <!-- C# 10: newer versions emit extra compiler attributes that could clash with interop copies. -->
+    <LangVersion>10</LangVersion>
+    <!-- See CompilerAttributes.cs: the game's interop exposes a broken NullableAttribute. -->
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DebugType>embedded</DebugType>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>$(NoWarn);MSB3277;CS1591;CS0436</NoWarn>
+  </PropertyGroup>
+
+  <!-- BepInEx location: GamePaths.props.user (git-ignored), else r2modman's test profile (builds go there; its interop matches the current game), else the Steam folder. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\GamePaths.props.user" Condition="Exists('$(MSBuildThisFileDirectory)..\..\GamePaths.props.user')" />
+  <PropertyGroup>
+    <_R2ModmanBepInEx>$(APPDATA)\r2modmanPlus-local\TheSpellBrigade\profiles\test\BepInEx</_R2ModmanBepInEx>
+    <BepInExDir Condition="'$(BepInExDir)' == '' And '$(GameDir)' == '' And '$(APPDATA)' != '' And Exists('$(_R2ModmanBepInEx)\core\BepInEx.Unity.IL2CPP.dll')">$(_R2ModmanBepInEx)</BepInExDir>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\The Spell Brigade</GameDir>
+    <BepInExDir Condition="'$(BepInExDir)' == ''">$(GameDir)\BepInEx</BepInExDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(BepInExDir)\core\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\core\BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\core\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\core\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\interop\*.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="CheckGamePaths" BeforeTargets="ResolveAssemblyReferences">
+    <Message Importance="high" Text="Using BepInEx at: $(BepInExDir)" />
+    <Error Condition="!Exists('$(BepInExDir)\core\BepInEx.Unity.IL2CPP.dll')" Text="BepInEx not found at '$(BepInExDir)' (see GamePaths.props.user.example)." />
+    <Error Condition="!Exists('$(BepInExDir)\interop\UnityEngine.CoreModule.dll')" Text="No interop assemblies in '$(BepInExDir)\interop'. Start the game once with BepInEx." />
+  </Target>
+
+  <!-- The creature files that ship next to the DLL (baked by tools/anim/bake.py; *_vat.png are review copies, not shipped). -->
+  <ItemGroup>
+    <ModAsset Include="$(MSBuildThisFileDirectory)..\..\assets\*.sbm;$(MSBuildThisFileDirectory)..\..\assets\*.png" Exclude="$(MSBuildThisFileDirectory)..\..\assets\*_vat.png" />
+  </ItemGroup>
+
+  <!-- dotnet build src/SpellBrigadeMonsters -c Release -p:DeployToGame=true  → copies the DLL + model into BepInEx/plugins (game must be closed).
+       Add -p:DeployDir=<folder> to deploy elsewhere, e.g. an r2modman test profile's plugins\SpellBrigadeMonsters. -->
+  <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(DeployToGame)' == 'true'">
+    <PropertyGroup>
+      <DeployDir Condition="'$(DeployDir)' == ''">$(BepInExDir)\plugins\SpellBrigadeMonsters</DeployDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath);@(ModAsset)" DestinationFolder="$(DeployDir)" />
+    <Message Importance="high" Text="Deployed to $(DeployDir)" />
+  </Target>
+
+  <!-- dotnet build src/SpellBrigadeMonsters -c Release -t:Package  → dist/SpellBrigadeMonsters-<version>.zip for r2modman/Thunderstore -->
+  <Target Name="Package" DependsOnTargets="Build">
+    <PropertyGroup>
+      <RepoRoot>$(MSBuildThisFileDirectory)..\..\</RepoRoot>
+      <StageDir>$(BaseIntermediateOutputPath)package\</StageDir>
+      <DistDir>$(RepoRoot)dist\</DistDir>
+      <_Manifest>$([System.IO.File]::ReadAllText('$(RepoRoot)thunderstore\manifest.json'))</_Manifest>
+    </PropertyGroup>
+    <Error Condition="'$(_Manifest.Contains(&quot;&quot;version_number&quot;: &quot;$(Version)&quot;&quot;))' != 'True'"
+           Text="thunderstore/manifest.json's version_number doesn't match the project Version $(Version)." />
+    <RemoveDir Directories="$(StageDir)" />
+    <Copy SourceFiles="$(TargetPath);@(ModAsset)" DestinationFolder="$(StageDir)" />
+    <Copy SourceFiles="$(RepoRoot)thunderstore\manifest.json;$(RepoRoot)thunderstore\icon.png;$(RepoRoot)thunderstore\README.md;$(RepoRoot)CHANGELOG.md" DestinationFolder="$(StageDir)" />
+    <MakeDir Directories="$(DistDir)" />
+    <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(DistDir)SpellBrigadeMonsters-$(Version).zip" Overwrite="true" />
+    <Message Importance="high" Text="Package: $(DistDir)SpellBrigadeMonsters-$(Version).zip" />
+  </Target>
+
+</Project>

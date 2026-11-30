@@ -1,0 +1,15 @@
+bin/
+obj/
+dist/
+*.user
+!GamePaths.props.user.example
+.vs/
+.idea/
+interop/
+tools/compile-check/.cache/
+
+# research dumps (large, regenerate with prefab_tree.py)
+research/prefab_*.yaml
+research/nav_*.yaml
+research/*.npy
+__pycache__/

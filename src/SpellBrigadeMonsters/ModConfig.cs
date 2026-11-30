@@ -1,0 +1,59 @@
+namespace SpellBrigadeMonsters;
+
+using BepInEx.Configuration;
+
+/// <summary>One monster's settings ([Shellsnail] / [Leapling] in the .cfg).</summary>
+internal sealed class MonsterConfig
+{
+    public ConfigEntry<bool> Enabled = null!;
+    public ConfigEntry<float> SpawnShare = null!;
+    public ConfigEntry<int> FromWave = null!;
+    public ConfigEntry<float> HealthMultiplier = null!;
+    public ConfigEntry<float> DamageMultiplier = null!;
+    public ConfigEntry<float> SpeedMultiplier = null!;
+    public ConfigEntry<float> ExperienceMultiplier = null!;
+    public ConfigEntry<float> VisualScale = null!;
+
+    public static MonsterConfig Bind(ConfigFile cfg, string section, string donor, float share, int fromWave,
+        float hp, float dmg, float speed, float xp)
+    {
+        var m = new MonsterConfig();
+        m.Enabled = cfg.Bind(section, "Enabled", true, $"Add the {section} to the waves. Every co-op player needs the mod either way.");
+        m.SpawnShare = cfg.Bind(section, "SpawnShare", share,
+            new ConfigDescription("Share of the wave's random enemy picks (0.05 = one pick in twenty). Host only.", new AcceptableValueRange<float>(0f, 0.5f)));
+        m.FromWave = cfg.Bind(section, "FromWave", fromWave,
+            new ConfigDescription("First wave (1-20) it can appear in. Host only.", new AcceptableValueRange<int>(1, 20)));
+        m.HealthMultiplier = cfg.Bind(section, "HealthMultiplier", hp,
+            new ConfigDescription($"Max health as a multiple of the {donor}'s (the game then scales it for difficulty, world and wave as usual).", new AcceptableValueRange<float>(0.05f, 20f)));
+        m.DamageMultiplier = cfg.Bind(section, "DamageMultiplier", dmg,
+            new ConfigDescription($"Contact damage as a multiple of the {donor}'s.", new AcceptableValueRange<float>(0f, 10f)));
+        m.SpeedMultiplier = cfg.Bind(section, "SpeedMultiplier", speed,
+            new ConfigDescription($"Move speed as a multiple of the {donor}'s.", new AcceptableValueRange<float>(0.1f, 4f)));
+        m.ExperienceMultiplier = cfg.Bind(section, "ExperienceMultiplier", xp,
+            new ConfigDescription($"Experience dropped as a multiple of the {donor}'s (at least one orb).", new AcceptableValueRange<float>(0f, 20f)));
+        m.VisualScale = cfg.Bind(section, "VisualScale", 1f,
+            new ConfigDescription("Size of the model and its hitbox. Restart the game after changing; every co-op player should use the same value.", new AcceptableValueRange<float>(0.3f, 3f)));
+        return m;
+    }
+}
+
+/// <summary>BepInEx/config/com.stefanws0.spellbrigademonsters.cfg</summary>
+internal static class ModConfig
+{
+    public static MonsterConfig Shellsnail = null!;
+    public static MonsterConfig Leapling = null!;
+    public static ConfigEntry<int> LeaplingPackSize = null!;
+    public static ConfigEntry<bool> DebugHotkey = null!;
+
+    public static void Init(ConfigFile cfg)
+    {
+        Shellsnail = MonsterConfig.Bind(cfg, "Shellsnail", "Snipjaw", share: 0.03f, fromWave: 4, hp: 3f, dmg: 1.5f, speed: 0.6f, xp: 2.5f);
+        Leapling = MonsterConfig.Bind(cfg, "Leapling", "Crabling", share: 0.02f, fromWave: 2, hp: 0.6f, dmg: 1f, speed: 1.4f, xp: 1f);
+        LeaplingPackSize = cfg.Bind("Leapling", "PackSize", 5,
+            new ConfigDescription("Leaplings arrive in packs: when the wave picks one, this many spawn together. Host only.", new AcceptableValueRange<int>(1, 12)));
+        DebugHotkey = cfg.Bind("Debug", "Hotkey", false,
+            "For testing: Ctrl+Shift+M spawns one Shellsnail and one Leapling pack a few metres from you (host only).");
+    }
+
+    public static MonsterConfig For(Core.MonsterDef def) => def == Core.Monsters.Shellsnail ? Shellsnail : Leapling;
+}

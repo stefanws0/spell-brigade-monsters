@@ -1,0 +1,5 @@
+*.sbm binary
+*.png binary
+*.gif binary
+*.npy binary
+*.obj text eol=lf

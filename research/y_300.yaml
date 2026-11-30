@@ -1,0 +1,95 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {m_FileID: 0, m_PathID: 0, m_TargetClassID: 18}
+  m_PrefabInstance: {m_FileID: 0, m_PathID: 0, m_TargetClassID: 1001}
+  m_PrefabAsset: {m_FileID: 0, m_PathID: 0, m_TargetClassID: 1001480554}
+  m_Name: snipjaw
+  m_Shader: {m_FileID: 0, m_PathID: 5251, m_TargetClassID: 48}
+  m_Parent: {m_FileID: 0, m_PathID: 0, m_TargetClassID: 21}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses:
+  - MOTIONVECTORS
+  m_LockedProperties:
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+      _AnimationTexture:
+        m_Texture: {m_FileID: 0, m_PathID: 4030, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      _BaseMap:
+        m_Texture: {m_FileID: 0, m_PathID: 4721, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      _DarkColor:
+        m_Texture: {m_FileID: 0, m_PathID: 4586, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      _DarkEmmision:
+        m_Texture: {m_FileID: 0, m_PathID: 4372, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      _EmissionMap:
+        m_Texture: {m_FileID: 0, m_PathID: 4034, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      _SampleTexture2D_c0b6654bf9eb4479b6c73b9ef1d57f86_Texture_1_Texture2D:
+        m_Texture: {m_FileID: 0, m_PathID: 3948, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      _Texture2DAsset_7618e58fd5b5445eb10fb068b8576d01_Out_0_Texture2D:
+        m_Texture: {m_FileID: 0, m_PathID: 4430, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      unity_Lightmaps:
+        m_Texture: {m_FileID: 0, m_PathID: 0, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      unity_LightmapsInd:
+        m_Texture: {m_FileID: 0, m_PathID: 0, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+      unity_ShadowMasks:
+        m_Texture: {m_FileID: 0, m_PathID: 0, m_TargetClassID: 27}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: {}
+    m_Floats:
+      _AnimationOffset: 0
+      _DarkCorruption: 0
+      _DarkFresnelStrenght: 1.5
+      _DarkGlowAnimateSpeed: 0.5
+      _DarkGlowNoiseTiling: 1
+      _Framerate: 55
+      _Frames: 32
+      _FreezeContrast: 1
+      _FreezeFresnelFactor: 0
+      _FreezeFresnelStrength: -0.05
+      _FresnelBlend: 0.5
+      _FresnelStrength: 2.5
+      _HitFlash: 0
+      _QueueControl: 0
+      _QueueOffset: 0
+      _VertexCount: 695
+    m_Colors:
+      _BakedAnimationCenter: {r: -0.009613156, g: 0.767064, b: 0.08578467, a: 0}
+      _BakedAnimationScale: {r: 0.8468842, g: 0.8450724, b: 1.0856751, a: 0}
+      _DarkGlow: {r: 0.1731179, g: 0, b: 1.924528, a: 0}
+      _DarkSmoothstep: {r: 0.05, g: 0.2, b: 0, a: 0}
+      _EmissionColor: {r: 1, g: 1, b: 1, a: 0}
+      _FresnelSmoothStepRange: {r: 0.2, g: 0.05, b: 0, a: 0}
+      _HitColor: {r: 0.5647059, g: 0.5372549, b: 0.48235294, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 0
+
