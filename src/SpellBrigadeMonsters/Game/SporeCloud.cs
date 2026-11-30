@@ -9,7 +9,6 @@ using UnityEngine;
 /// The Sporecap's death cloud: the Stinkbug's own (EnemyLocalSpawnOnDeath spawns a StinkbugDamageZone on every peer),
 /// but our copy of it, recoloured from the stink's pale blue to a lilac spore haze that suits the mushroom.
 /// </summary>
-[HarmonyPatch]
 internal static class SporeCloud
 {
     private static float _radius = 2f, _life = 4f;
@@ -84,23 +83,49 @@ internal static class SporeCloud
     /// The burst: a ring flies out to the cloud's edge, and the edge stays marked (a faint lilac ring) for as long as
     /// the cloud hurts, so its reach reads on the ground and not only as fog.
     /// </summary>
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(EnemyLocalSpawnOnDeath), nameof(EnemyLocalSpawnOnDeath.SpawnPrefab))]
-    private static void Burst(EnemyLocalSpawnOnDeath __instance)
+    // Round 11: a postfix on EnemyLocalSpawnOnDeath.SpawnPrefab never ran (0 bursts with 2 clouds out), so the
+    // burst is found from the cloud itself: while Sporecaps are about, look for our cloud objects that were not
+    // active on the last look (new, or a pooled one switched on again) and mark each one where it appears.
+    private static readonly System.Collections.Generic.HashSet<IntPtr> SeenLast = new();
+    private static readonly System.Collections.Generic.HashSet<IntPtr> SeenNow = new();
+    private static float _nextLook, _sporecapSeenAt = -100f;
+
+    public static void Tick()
     {
         try
         {
-            var enemy = __instance.GetComponent<Enemy>();
-            if (enemy == null || (int)enemy.enemyType != Monsters.Sporecap.EnemyType) return;
-            var at = __instance.transform.position;
-            float d = 2f * _radius;
-            Fx.Spawn("Sporecap_Burst", Fx.Transparent("ring", Fx.RingTex), at, new Color(Spore.r, Spore.g, Spore.b, 0.95f), 0.35f, 0.4f, d, fadeIn: 0.02f, fadeOut: 0.15f);
-            Fx.Spawn("Sporecap_CloudEdge", Fx.Transparent("ring", Fx.RingTex), at, new Color(Spore.r, Spore.g, Spore.b, 0.55f), _life, d, d, fadeIn: 0.3f, fadeOut: 0.6f, pulse: 0.8f);
-            Bursts++;
+            float now = Time.time;
+            if (now < _nextLook) return;
+            _nextLook = now + 0.1f;
+            if (Upright.Any(Monsters.Sporecap.Name)) _sporecapSeenAt = now;
+            if (now - _sporecapSeenAt > 3f && SeenLast.Count == 0) return; // no Sporecap about: no searching
+            SeenNow.Clear();
+            foreach (var zone in UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>())
+            {
+                if (zone == null || !zone.gameObject.name.StartsWith(Name)) continue;
+                SeenNow.Add(zone.Pointer);
+                if (!SeenLast.Contains(zone.Pointer)) Burst(zone.transform.position);
+            }
+
+            SeenLast.Clear();
+            foreach (var p in SeenNow) SeenLast.Add(p);
         }
         catch (Exception ex)
         {
-            ModLog.ErrorThrottled("spore-burst", ex, Time.realtimeSinceStartup);
+            ModLog.ErrorThrottled("spore-look", ex, Time.realtimeSinceStartup);
         }
+    }
+
+    /// <summary>
+    /// The burst: a ring flies out to the cloud's edge, and the edge stays marked (a faint lilac ring) for as long as
+    /// the cloud hurts, so its reach reads on the ground and not only as fog.
+    /// </summary>
+    private static void Burst(Vector3 at)
+    {
+        float d = 2f * _radius;
+        Fx.Spawn("Sporecap_Burst", Fx.Transparent("ring", Fx.RingTex), at, new Color(Spore.r, Spore.g, Spore.b, 0.95f), 0.35f, 0.4f, d, fadeIn: 0.02f, fadeOut: 0.15f);
+        Fx.Spawn("Sporecap_CloudEdge", Fx.Transparent("ring", Fx.RingTex), at, new Color(Spore.r, Spore.g, Spore.b, 0.55f), _life, d, d, fadeIn: 0.3f, fadeOut: 0.6f, pulse: 0.8f);
+        Bursts++;
+        ModLog.InfoOnce("spore-burst", $"Sporecap: first spore burst marked at {at}.");
     }
 }

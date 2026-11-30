@@ -77,6 +77,12 @@ internal static class Upright
         return best;
     }
 
+    public static bool Any(string name)
+    {
+        foreach (var kv in Mobs) if (kv.Value.Name == name) return true;
+        return false;
+    }
+
     public static void LateTick()
     {
         if (Mobs.Count == 0) return;
