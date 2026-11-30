@@ -213,11 +213,14 @@ internal static class KitSelfTest
         yield return (Func<bool>)(() => SnailTrail.Placed >= 3);
         Capture("snail-trail");
         int faded0 = SnailTrail.Faded;
+        int live0 = SnailTrail.Placed - faded0; // bits still out there when the window opens
         yield return life + 3f;
         Capture("snail-trail-later");
         int old = SnailTrail.LiveOlderThan(life + 2.5f);
         Mark($"trail: {SnailTrail.Placed} bits placed, {SnailTrail.Faded} faded, {old} still there after {life + 2.5f:0.#} s");
-        Check(SnailTrail.Faded > faded0, $"trail bits fade ({SnailTrail.Faded - faded0} in the last {life + 3f:0.#} s)");
+        // a snail that stopped laying trail (round 8) has nothing left to fade: then only the age check counts
+        Check(SnailTrail.Faded > faded0 || (live0 == 0 && SnailTrail.Placed == faded0 + live0),
+            $"trail bits fade ({SnailTrail.Faded - faded0} in the last {life + 3f:0.#} s, {live0} were out when it started)");
         Check(old == 0, $"no trail bit lives longer than {life + 2.5f:0.#} s ({old} do)");
     }
 }
