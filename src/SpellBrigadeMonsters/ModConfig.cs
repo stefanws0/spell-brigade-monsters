@@ -44,8 +44,8 @@ internal static class ModConfig
     public static MonsterConfig Leapling = null!;
     public static MonsterConfig Urchin = null!;
     public static MonsterConfig Sporecap = null!;
-    public static ConfigEntry<int> UrchinSpines = null!;
-    public static ConfigEntry<float> UrchinSpread = null!;
+    public static ConfigEntry<int> UrchinShards = null!;
+    public static ConfigEntry<float> UrchinSplitAfter = null!;
     public static ConfigEntry<int> LeaplingPackSize = null!;
     public static ConfigEntry<bool> DebugHotkey = null!;
     public static ConfigEntry<bool> TrailEnabled = null!;
@@ -63,10 +63,10 @@ internal static class ModConfig
         Leapling = MonsterConfig.Bind(cfg, "Leapling", "Crabling", share: 0.02f, fromWave: 2, hp: 0.6f, dmg: 1f, speed: 1.0f, xp: 1f);
         Urchin = MonsterConfig.Bind(cfg, "Urchin", "Spitter", share: 0.025f, fromWave: 3, hp: 1.2f, dmg: 1f, speed: 1f, xp: 1.5f);
         Sporecap = MonsterConfig.Bind(cfg, "Sporecap", "Stinkbug", share: 0.03f, fromWave: 2, hp: 0.5f, dmg: 1f, speed: 0.5f, xp: 0.5f); // Stinkbug: 1000 HP, 2.5 m/s, 12 XP; the waddle is made for 1.25 m/s
-        UrchinSpines = cfg.Bind("Urchin", "SpinesPerShot", 3,
-            new ConfigDescription("The Spine Urchin shoots a fan of this many spines (the Spitter shoots one). Every co-op player should use the same value.", new AcceptableValueRange<int>(1, 9)));
-        UrchinSpread = cfg.Bind("Urchin", "Spread", 24f,
-            new ConfigDescription("Angle between the outer spines of a fan (degrees).", new AcceptableValueRange<float>(0f, 120f)));
+        UrchinShards = cfg.Bind("Urchin", "ClusterShards", 6,
+            new ConfigDescription("The Spine Urchin's cluster spike splits into this many small spines, in a ring. Every co-op player should use the same value.", new AcceptableValueRange<int>(3, 12)));
+        UrchinSplitAfter = cfg.Bind("Urchin", "SplitAfterSeconds", 0.55f,
+            new ConfigDescription("How long the big spine flies before it splits. Every co-op player should use the same value.", new AcceptableValueRange<float>(0.2f, 2f)));
         LeaplingPackSize = cfg.Bind("Leapling", "PackSize", 5,
             new ConfigDescription("Leaplings arrive in packs: when the wave picks one, this many spawn together. Host only.", new AcceptableValueRange<int>(1, 12)));
         TrailEnabled = cfg.Bind("Shellsnail", "Trail", true, "The Shellsnail leaves a damaging trail behind it (the game's own jellyfish trail). Every co-op player should use the same settings.");

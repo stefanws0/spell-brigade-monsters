@@ -14,7 +14,7 @@ internal static class SporeCloud
     private static float _radius = 2f, _life = 4f;
     public static int Bursts { get; private set; }
     public const string Name = "Sporecap_SporeCloud";
-    private static readonly Color Spore = new(0.80f, 0.52f, 0.92f);
+    private static readonly Color Spore = new(0.74f, 0.30f, 0.95f); // warm purple: must not read as frost
 
     public static void Setup(GameObject sporecap, Transform holder)
     {

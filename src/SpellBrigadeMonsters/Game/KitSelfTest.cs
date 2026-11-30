@@ -277,13 +277,15 @@ internal static class KitSelfTest
         yield return (Func<bool>)(() => UrchinSpines.WindUps > wind0 || Time.realtimeSinceStartup > until);
         yield return 0.3f;
         Capture("urchin-recoil");
-        yield return (Func<bool>)(() => UrchinSpines.InFlight() >= 2 || Time.realtimeSinceStartup > until);
-        Capture("urchin-spines-in-flight");
-        yield return (Func<bool>)(() => UrchinSpines.Fired >= fired0 + ModConfig.UrchinSpines.Value || Time.realtimeSinceStartup > until);
+        int splits0 = UrchinSpines.Splits, shards0 = UrchinSpines.Shards;
+        yield return (Func<bool>)(() => UrchinSpines.Splits > splits0 || Time.realtimeSinceStartup > until);
+        yield return 0.12f;
+        Capture("urchin-cluster-split");
         Quiet(false);
         int fired = UrchinSpines.Fired - fired0;
-        Mark($"urchin: {fired} spines fired, last aim error {UrchinSpines.LastAimError:0.0} deg; models corrected upright {Upright.Corrections}x (worst tilt {Upright.WorstTilt:0} deg)");
-        Check(fired >= ModConfig.UrchinSpines.Value, $"Spine Urchins shoot spines ({fired} in 15 s)");
+        Mark($"urchin: {fired} projectiles set up, {UrchinSpines.Splits - splits0} split(s) into {UrchinSpines.Shards - shards0} shards, last aim error {UrchinSpines.LastAimError:0.0} deg");
+        Check(UrchinSpines.Splits > splits0, $"the cluster spike splits in flight ({UrchinSpines.Splits - splits0} splits)");
+        Check(UrchinSpines.Shards - shards0 >= ModConfig.UrchinShards.Value, $"each split makes {ModConfig.UrchinShards.Value} shards ({UrchinSpines.Shards - shards0} made)");
         Check(UrchinSpines.WindUps > wind0, $"urchins puff up as they shoot ({UrchinSpines.WindUps - wind0} recoils)");
         Check(UrchinSpines.LastAimError >= 0f && UrchinSpines.LastAimError < 2f, $"spines fly point first ({UrchinSpines.LastAimError:0.0} deg off)");
     }
@@ -297,9 +299,26 @@ internal static class KitSelfTest
         yield return 1.5f;
         Capture("sporecap-walking");
         int zones0 = UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>().Length;
-        // normal health: the player's spells kill these within seconds
+        // two more next to the player; killed through the game's own death path after 2 s, so a shop pause or a
+        // spell lull cannot leave them alive (round 20: no death in 20.9 s after a level-up shop)
+        var before = Existing();
         SpawnAt(Monsters.Sporecap, me.position, 200f, 3.5f);
         SpawnAt(Monsters.Sporecap, me.position, 240f, 3.5f);
+        yield return 0.3f;
+        var victims = new System.Collections.Generic.List<Transform>();
+        foreach (var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
+            if (e != null && (int)e.enemyType == Monsters.Sporecap.EnemyType && !before.Contains(e.Pointer)) victims.Add(e.transform);
+        yield return 2f;
+        int killed = 0;
+        foreach (var v in victims)
+        {
+            if (v == null || v.WasCollected || !v.gameObject.activeInHierarchy) continue;
+            var hc = v.GetComponent<EnemyHealthContainer>();
+            if (hc == null) continue;
+            hc.HealthDepleted(false);
+            killed++;
+        }
+        Mark($"sporecap: {victims.Count} spawned next to the player, {killed} still alive after 2 s were killed directly");
         float until = Time.realtimeSinceStartup + 20f;
         yield return (Func<bool>)(() => UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>().Length > zones0 || Time.realtimeSinceStartup > until);
         int zones = UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>().Length - zones0;
@@ -465,8 +484,12 @@ internal static class KitSelfTest
             FramedCapture("closeup-urchin-recoil", At(urchin), urchin);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
             yield return 0.2f;
-            Check(UrchinSpines.InFlight() > 0, $"closeup-urchin-spines: spines in flight ({UrchinSpines.InFlight()})");
-            FramedCapture("closeup-urchin-spines", At(urchin), urchin);
+            int sp0 = UrchinSpines.Splits;
+            float splitUntil = Time.realtimeSinceStartup + 3f;
+            yield return (Func<bool>)(() => UrchinSpines.Splits > sp0 || Time.realtimeSinceStartup > splitUntil);
+            yield return 0.1f;
+            Check(UrchinSpines.InFlight() >= ModConfig.UrchinShards.Value, $"closeup-urchin-split: shards in flight ({UrchinSpines.InFlight()})");
+            FramedCapture("closeup-urchin-split", At(urchin), urchin);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
         else Check(false, "showcase: the new Spine Urchin was found");

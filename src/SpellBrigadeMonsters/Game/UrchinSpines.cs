@@ -34,13 +34,19 @@ internal static class UrchinSpines
             return;
         }
 
-        int count = ModConfig.UrchinSpines.Value;
-        ModLog.Info($"Urchin: Spitter shooter shoots {spawner.amountOfProjectiles} projectile(s), spread {spawner.spread}, shootForward {spawner.shootForward}; " +
-                    $"now {count}, spread {ModConfig.UrchinSpread.Value}.");
-        spawner.amountOfProjectiles = count;
-        spawner.spread = count > 1 ? ModConfig.UrchinSpread.Value : 0f;
+        ModLog.Info($"Urchin: Spitter shooter shoots {spawner.amountOfProjectiles} projectile(s), spread {spawner.spread}; now one cluster spike that splits into {ModConfig.UrchinShards.Value}.");
+        spawner.amountOfProjectiles = 1;
+        spawner.spread = 0f;
         var cfg = spawner.projectileConfig;
-        if (cfg != null) ModLog.Info($"Urchin: projectile speed {cfg.speed}, life {cfg.lifeTime} s, damage {cfg.damage}, radius {cfg.radius}.");
+        if (cfg != null)
+        {
+            ModLog.Info($"Urchin: projectile speed {cfg.speed}, life {cfg.lifeTime} s, damage {cfg.damage}, radius {cfg.radius}.");
+            // the shards: a little faster, short-lived, 60 % of the hit
+            _shardConfig = new EnemyProjectileConfig
+            {
+                speed = cfg.speed * 1.3f, lifeTime = 1.3f, damage = cfg.damage * 0.6f, breakablePropDamage = cfg.breakablePropDamage * 0.6f, radius = cfg.radius * 0.75f,
+            };
+        }
 
         var blob = spawner.projectilePrefab;
         if (blob == null)
@@ -50,8 +56,22 @@ internal static class UrchinSpines
         }
 
         ModLog.Info($"Urchin: the Spitter's projectile: {MonsterFactory.Describe(blob.transform)}");
+        var spine = MakeSpine(blob, holder, SpineName, SpineVisualName, 1.6f);
+        _shardPrefab = MakeSpine(blob, holder, ShardName, ShardVisualName, 0.8f);
+        spawner.projectilePrefab = spine;
+        ModLog.Info($"Urchin: cluster spike and shard projectiles ready (material shader {SpineMaterial(null)?.shader?.name ?? "none"}).");
+    }
+
+    public const string ShardName = "Urchin_SpineShard";
+    public const string ShardVisualName = "Urchin_ShardVisual";
+    private static GameObject? _shardPrefab;
+    private static EnemyProjectileConfig? _shardConfig;
+
+    /// <summary>A copy of the Spitter's projectile with its blob looks hidden and a spine visual (scaled) instead.</summary>
+    private static GameObject MakeSpine(GameObject blob, Transform holder, string name, string visualName, float scale)
+    {
         var spine = UnityEngine.Object.Instantiate(blob, holder);
-        spine.name = SpineName;
+        spine.name = name;
         Material? baseMat = null;
         foreach (var r in spine.GetComponentsInChildren<Renderer>(true))
         {
@@ -59,16 +79,100 @@ internal static class UrchinSpines
             r.enabled = false; // the green blob, its glow and sparkles
         }
 
-        var vis = new GameObject(SpineVisualName);
+        var vis = new GameObject(visualName);
         vis.transform.SetParent(spine.transform, false);
+        vis.transform.localScale = new Vector3(scale, scale, scale);
         vis.layer = spine.layer;
         vis.AddComponent<MeshFilter>().sharedMesh = SpineMesh();
         var mr = vis.AddComponent<MeshRenderer>();
         mr.sharedMaterial = SpineMaterial(baseMat);
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        AddTrail(vis);
-        spawner.projectilePrefab = spine;
-        ModLog.Info($"Urchin: spine projectile ready (material shader {mr.sharedMaterial?.shader?.name ?? "none"}).");
+        AddTrail(vis, scale);
+        return spine;
+    }
+
+    // ---- the split: every peer runs it the same way from the same shot (the game spawns enemy projectiles locally on
+    // every peer from a synced shot time), so the shards match without any network traffic of their own
+
+    private sealed class Flight
+    {
+        public EnemyProjectile P = null!;
+        public Transform Vis = null!;
+        public Vector3 Dir;
+        public float Born;
+    }
+
+    private static readonly System.Collections.Generic.List<Flight> Flights = new();
+
+    /// <summary>Self-test: cluster spikes split, and shards spawned.</summary>
+    public static int Splits { get; private set; }
+    public static int Shards { get; private set; }
+
+    public static void Tick()
+    {
+        if (Flights.Count == 0) return;
+        float now = Time.time, after = ModConfig.UrchinSplitAfter.Value;
+        for (int i = Flights.Count - 1; i >= 0; i--)
+        {
+            var f = Flights[i];
+            try
+            {
+                if (f.P == null || f.P.WasCollected || !f.P.gameObject.activeInHierarchy || f.P.destroyCoroutine != null)
+                {
+                    Flights.RemoveAt(i); // it hit something (or ran out) before splitting
+                    continue;
+                }
+
+                float age = now - f.Born;
+                // the tell: it spins up and swells over its flight, so the pop is expected
+                float k = Mathf.Clamp01(age / after);
+                f.Vis.rotation = Quaternion.LookRotation(f.Dir, Vector3.up) * Quaternion.Euler(0f, 0f, age * (360f + 900f * k));
+                if (age < after) continue;
+                Flights.RemoveAt(i);
+                Split(f);
+            }
+            catch (Exception ex)
+            {
+                Flights.RemoveAt(i);
+                ModLog.ErrorThrottled("spine-split", ex, Time.realtimeSinceStartup);
+            }
+        }
+    }
+
+    private static void Split(Flight f)
+    {
+        if (_shardPrefab == null || _shardConfig == null) return;
+        var at = f.P.transform.position;
+        var owner = f.P.healthContainer;
+        var dark = owner != null ? owner.GetComponent<EnemyProjectileSpawner>()?.darkEffectHandler : null;
+        var diff = f.P.enemyDifficultyParameters;
+        int n = ModConfig.UrchinShards.Value;
+        var flat = f.Dir;
+        flat.y = 0f;
+        if (flat.sqrMagnitude < 1e-6f) flat = Vector3.forward;
+        flat.Normalize();
+        for (int i = 0; i < n; i++)
+        {
+            var dir = Quaternion.Euler(0f, 360f * i / n, 0f) * flat; // a ring, one shard straight on
+            var go = UnityEngine.Object.Instantiate(_shardPrefab, at, Quaternion.LookRotation(dir, Vector3.up));
+            go.name = ShardName;
+            go.SetActive(true);
+            var p = go.GetComponent<EnemyProjectile>();
+            if (p == null)
+            {
+                UnityEngine.Object.Destroy(go);
+                continue;
+            }
+
+            if (diff != null) p.Construct(diff);
+            p.Setup(_shardConfig, dir, owner!, dark!, f.P.OwnerId);
+            Shards++;
+        }
+
+        f.P.StartFastDestroy();
+        Splits++;
+        Fx.Spawn("Urchin_SplitPop", Fx.Transparent("ring", Fx.RingTex), new Vector3(at.x, at.y - 0.6f, at.z), new Color(1f, 0.45f, 0.8f, 1f), 0.3f, 0.5f, 2.6f, fadeIn: 0.02f, fadeOut: 0.18f);
+        ModLog.InfoOnce("urchin-split", $"Urchin: first cluster spike split into {n} at {at}.");
     }
 
     // No wind-up hook on NullProjectileShooterAnimationPlayer: its StartTelegraph / GetShootTelegraphDuration are
@@ -100,7 +204,7 @@ internal static class UrchinSpines
     {
         try
         {
-            var vis = __instance.transform.Find(SpineVisualName);
+            var vis = __instance.transform.Find(SpineVisualName) ?? __instance.transform.Find(ShardVisualName);
             if (vis == null) return;
             var d = direction;
             d.y = 0f;
@@ -110,7 +214,11 @@ internal static class UrchinSpines
             if (trail != null) trail.Clear(); // a reused projectile must not streak from where it was
             Fired++;
             LastAimError = Vector3.Angle(vis.forward, d);
-            Recoil(__instance.transform.position);
+            if (vis.name == SpineVisualName)
+            {
+                Recoil(__instance.transform.position);
+                Flights.Add(new Flight { P = __instance, Vis = vis, Dir = d.normalized, Born = Time.time });
+            }
         }
         catch (Exception ex)
         {
@@ -119,7 +227,7 @@ internal static class UrchinSpines
     }
 
     /// <summary>A short glowing streak behind each spine so a fan of them reads from the high camera.</summary>
-    private static void AddTrail(GameObject vis)
+    private static void AddTrail(GameObject vis, float scale)
     {
         var mat = Fx.SpriteMaterial(); // the sprite shader takes vertex colours and renders in this build
         if (mat == null) return;
@@ -127,7 +235,7 @@ internal static class UrchinSpines
         tr.sharedMaterial = mat;
         tr.time = 0.3f;
         tr.minVertexDistance = 0.05f;
-        tr.widthMultiplier = 0.28f;
+        tr.widthMultiplier = 0.2f * scale;
         tr.startColor = new Color(1f, 0.45f, 0.75f, 0.9f);
         tr.endColor = new Color(0.9f, 0.3f, 0.7f, 0f);
         tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -226,7 +334,7 @@ internal static class UrchinSpines
     {
         int n = 0;
         foreach (var p in UnityEngine.Object.FindObjectsOfType<EnemyProjectile>())
-            if (p != null && p.transform.Find(SpineVisualName) != null) n++;
+            if (p != null && (p.transform.Find(SpineVisualName) != null || p.transform.Find(ShardVisualName) != null)) n++;
         return n;
     }
 }

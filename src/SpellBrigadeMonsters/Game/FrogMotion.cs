@@ -350,7 +350,7 @@ internal static class FrogMotion
         float s = f.Visual.localScale.x;
         float untilLand = HopMotion.Leap.AirEnd * HopMotion.LeapSeconds;
         Fx.Spawn("Leapling_LandingWarning", Fx.Transparent("ring", Fx.RingTex), f.To, new Color(1f, 0.22f, 0.08f, 1f),
-            untilLand, Mathf.Max(2.2f, 2.4f * s), Mathf.Max(1.5f, 1.6f * s), fadeIn: 0.15f, fadeOut: 0.08f, pulse: 2.5f);
+            untilLand, Mathf.Max(2.0f, 2.2f * s), Mathf.Max(1.4f, 1.5f * s), fadeIn: 0.1f, fadeOut: 0.08f, pulse: 0f);
         var frog = f;
         Fx.Spawn("Leapling_BlobShadow", Fx.Transparent("shadow", Fx.DiscTex), f.From, new Color(0f, 0f, 0f, 0.5f),
             HopMotion.LeapSeconds * HopMotion.Leap.SlideEnd, 0.95f * s, 0.95f * s, fadeIn: 0.1f, fadeOut: 0.1f,

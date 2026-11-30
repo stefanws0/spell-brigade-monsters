@@ -61,21 +61,28 @@ internal static class Fx
         }
 
         tex.Apply(false, true);
-        UnityEngine.Object.DontDestroyOnLoad(tex);
+        tex.hideFlags = HideFlags.DontUnloadUnusedAsset;
         return tex;
     }
 
     /// <summary>Ring: a bright 12 %-wide band at the edge and a faint fill inside (a "landing here" marker).</summary>
-    public static Texture2D RingTex => _ring ??= Radial("SBM_Ring",
-        r => Mathf.Max(Mathf.SmoothStep(0.78f, 0.88f, r) * (1f - Mathf.SmoothStep(0.94f, 1f, r)), 0.22f * (1f - Mathf.SmoothStep(0.8f, 0.9f, r))));
+    public static Texture2D RingTex => Keep(ref _ring, () => Radial("SBM_Ring",
+        r => Mathf.Max(Mathf.SmoothStep(0.80f, 0.83f, r) * (1f - Mathf.SmoothStep(0.95f, 0.98f, r)), 0.12f * (1f - Mathf.SmoothStep(0.8f, 0.82f, r)))));
 
     /// <summary>Soft disc (blob shadow, dust).</summary>
-    public static Texture2D DiscTex => _disc ??= Radial("SBM_Disc", r => 1f - Mathf.SmoothStep(0.35f, 1f, r));
+    public static Texture2D DiscTex => Keep(ref _disc, () => Radial("SBM_Disc", r => 1f - Mathf.SmoothStep(0.35f, 1f, r)));
 
     /// <summary>Slime puddle: solid body, brighter rim, soft outside edge.</summary>
-    public static Texture2D SlimeTex => _slime ??= Radial("SBM_Slime",
+    public static Texture2D SlimeTex => Keep(ref _slime, () => Radial("SBM_Slime",
         r => 1f - Mathf.SmoothStep(0.82f, 1f, r),
-        r => 0.72f + 0.28f * Mathf.SmoothStep(0.6f, 0.85f, r));
+        r => 0.72f + 0.28f * Mathf.SmoothStep(0.6f, 0.85f, r)));
+
+    // made once, rebuilt if the game ever unloads it (runtime assets must not be swept by UnloadUnusedAssets)
+    private static Texture2D Keep(ref Texture2D? slot, Func<Texture2D> make)
+    {
+        if (slot == null || slot.WasCollected) slot = make();
+        return slot;
+    }
 
     /// <summary>URP Unlit, transparent, alpha blended (or additive), drawn on top of the ground, no depth write.</summary>
     public static Material? Transparent(string key, Texture2D tex, bool additive = false, bool vertexColors = false)
@@ -157,7 +164,7 @@ internal static class Fx
 
     private static Sprite SpriteOf(Texture2D tex)
     {
-        if (Sprites.TryGetValue(tex.name, out var sp) && sp != null) return sp;
+        if (Sprites.TryGetValue(tex.name, out var sp) && sp != null && !sp.WasCollected && sp.texture != null) return sp;
         sp = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), tex.width); // 1 unit across
         sp.name = tex.name;
         sp.hideFlags = HideFlags.DontUnloadUnusedAsset;
