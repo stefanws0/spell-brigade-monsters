@@ -22,6 +22,9 @@ internal static class HopDriver
         public EnemyNavigationController Nav = null!;
         public float Base = 1f;
         public float Written = float.NaN;
+        public float NextLeapAt;
+        public bool Leaping;
+        public float LastPhase;
     }
 
     private static readonly Dictionary<IntPtr, Hopper> Hoppers = new();
@@ -36,7 +39,7 @@ internal static class HopDriver
             if (!__instance.IsServer) return;
             var enemy = __instance.GetComponent<Enemy>();
             if (enemy == null || (int)enemy.enemyType != Monsters.Leapling.EnemyType) return;
-            Hoppers[__instance.Pointer] = new Hopper { Nav = __instance, Base = __instance.GetSpeedMultiplier() };
+            Hoppers[__instance.Pointer] = new Hopper { Nav = __instance, Base = __instance.GetSpeedMultiplier(), NextLeapAt = Time.time + NextCooldown() };
         }
         catch (Exception ex)
         {
@@ -52,7 +55,9 @@ internal static class HopDriver
     {
         if (Hoppers.Count == 0) return;
         if (!MonsterFactory.ByType.TryGetValue(Monsters.Leapling.EnemyType, out var built)) return;
-        float factor = HopMotion.SpeedFactor(HopMotion.Phase(Time.timeSinceLevelLoad, built.Framerate, built.Frames));
+        float phase = HopMotion.Phase(Time.timeSinceLevelLoad, built.Framerate, built.Frames);
+        float factor = HopMotion.SpeedFactor(phase);
+        bool leapOn = ModConfig.LeapEnabled.Value;
         foreach (var kv in Hoppers)
         {
             var h = kv.Value;
@@ -62,9 +67,25 @@ internal static class HopDriver
                 continue;
             }
 
+            // a leap: one hop, chosen just before take-off, that goes LeapSpeedBoost times as fast (and so as far)
+            if (phase < h.LastPhase) h.Leaping = false; // new cycle
+            h.LastPhase = phase;
+            if (leapOn && !h.Leaping && Time.time >= h.NextLeapAt && phase >= 0.12f && phase < HopMotion.PushStart)
+            {
+                float d = NearestPlayerDistance(h.Nav.transform.position);
+                if (d >= ModConfig.LeapMinDistance.Value && d <= ModConfig.LeapMaxDistance.Value)
+                {
+                    h.Leaping = true;
+                    _leaps++;
+                    if (_leaps <= 3) ModLog.Info($"Leap {_leaps}: a Leapling leaps at a player {d:0.0} m away.");
+                    h.NextLeapAt = Time.time + NextCooldown();
+                }
+            }
+
+            float boost = h.Leaping && phase >= HopMotion.PushStart && phase < HopMotion.SlideEnd ? ModConfig.LeapSpeedBoost.Value : 1f;
             float cur = h.Nav.GetSpeedMultiplier();
             if (!float.IsNaN(h.Written) && Math.Abs(cur - h.Written) > 1e-4f) h.Base = cur; // the game changed it (slow, freeze ...)
-            float want = h.Base * factor;
+            float want = h.Base * factor * boost;
             if (float.IsNaN(h.Written) || Math.Abs(want - h.Written) > 1e-4f)
             {
                 h.Nav.SetSpeedMultiplier(want);
@@ -78,6 +99,26 @@ internal static class HopDriver
     }
 
     public static void Clear() => Hoppers.Clear();
+
+    private static int _leaps;
+
+    private static float NextCooldown() => ModConfig.LeapCooldown.Value * UnityEngine.Random.Range(0.75f, 1.25f);
+
+    private static float NearestPlayerDistance(Vector3 from)
+    {
+        float best = float.MaxValue;
+        var players = GameplayPlayerManager.Instance != null ? GameplayPlayerManager.Instance.AlivePlayers : null;
+        if (players == null) return best;
+        foreach (var p in players)
+        {
+            if (p == null) continue;
+            var d = p.transform.position - from;
+            d.y = 0f;
+            best = Mathf.Min(best, d.magnitude);
+        }
+
+        return best;
+    }
 
     // ---- one-shot check for the log: how the first Leapling actually moves over its first 2 s (no screen needed)
     private static IntPtr _traced;

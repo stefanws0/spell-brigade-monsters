@@ -23,7 +23,7 @@ public class Plugin : BasePlugin
         Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<MonstersRunner>();
 
         var harmony = new Harmony(Guid);
-        foreach (var t in new[] { typeof(SpawnPatches), typeof(NetworkPatches), typeof(HopDriver) })
+        foreach (var t in new[] { typeof(SpawnPatches), typeof(NetworkPatches), typeof(HopDriver), typeof(SnailTrail), typeof(LeapVisual) })
         {
             ModLog.Step($"Load: patching {t.Name}");
             try

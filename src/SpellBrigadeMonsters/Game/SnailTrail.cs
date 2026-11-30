@@ -1,0 +1,183 @@
+namespace SpellBrigadeMonsters.Game;
+
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using SpellBrigadeMonsters.Core;
+using Unity.Netcode;
+using UnityEngine;
+
+/// <summary>
+/// The Shellsnail's trail: the game's own jellyfish damage trail (JellyfishDamageTrail, a plain local MonoBehaviour that
+/// every peer runs for the vanilla jellyfish too, so co-op damage works the vanilla way), made on every peer when a
+/// Shellsnail spawns, following the snail. Our trails use their own copy of the jellyfish config and their own segments
+/// (not the jellyfish pool, which only exists on the jellyfish map), smaller and shorter-lived.
+/// </summary>
+[HarmonyPatch]
+internal static class SnailTrail
+{
+    private static JellyfishDamageTrail? _trailPrefab;
+    private static JellyfishStarterConfiguration? _config;
+    private static bool _lookedUp;
+    private static readonly Dictionary<IntPtr, JellyfishDamageTrail> TrailBySnail = new();
+    private static readonly Dictionary<IntPtr, JellyfishDamageTrail> OurTrails = new();
+    private static readonly Dictionary<IntPtr, JellyfishDamageTrailSegment> OurSegments = new();
+
+    private static bool LookUp()
+    {
+        if (_lookedUp) return _trailPrefab != null;
+        var nm = NetworkManager.Singleton;
+        var lists = nm != null ? nm.NetworkConfig?.Prefabs?.NetworkPrefabsLists : null;
+        if (lists == null) return false;
+        _lookedUp = true;
+        foreach (var list in lists)
+        {
+            if (list?.List == null) continue;
+            foreach (var p in list.List)
+            {
+                var jelly = p?.Prefab != null ? p.Prefab.GetComponent<JellyfishEventEnemyController>() : null;
+                if (jelly == null || jelly.damageTrailPrefab == null) continue;
+                _trailPrefab = jelly.damageTrailPrefab;
+                var src = jelly.config != null ? jelly.config : _trailPrefab.config;
+                if (src != null)
+                {
+                    _config = UnityEngine.Object.Instantiate(src); // our own copy: the jellyfish keep theirs
+                    _config.name = "Shellsnail trail config";
+                    UnityEngine.Object.DontDestroyOnLoad(_config);
+                    _config.hideFlags = HideFlags.HideAndDontSave;
+                    _config.SegmentSpawnDistance = Mathf.Max(0.3f, src.SegmentSpawnDistance * ModConfig.TrailSize.Value);
+                }
+
+                ModLog.Info($"Snail trail: using the jellyfish trail from {p.Prefab.name} (damage {_trailPrefab.damage:0.#} per {_trailPrefab.delayBetweenDamageTicks:0.##} s, " +
+                            $"segment every {(src != null ? src.SegmentSpawnDistance : 0f):0.##} m, segment prefab {(src?.JellyfishDamageTrailSegmentPrefab != null ? "found" : "MISSING")}).");
+                return true;
+            }
+        }
+
+        ModLog.Error("Snail trail: no jellyfish trail among the game's network prefabs; the Shellsnail has no trail.");
+        return false;
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(EnemyNavigationController), nameof(EnemyNavigationController.OnNetworkSpawn))]
+    private static void OnSpawn(EnemyNavigationController __instance)
+    {
+        try
+        {
+            if (!ModConfig.TrailEnabled.Value) return;
+            var enemy = __instance.GetComponent<Enemy>();
+            if (enemy == null || (int)enemy.enemyType != Monsters.Shellsnail.EnemyType || !LookUp() || _config?.JellyfishDamageTrailSegmentPrefab == null) return;
+            EnsurePool();
+            var snail = __instance.transform;
+            var trail = UnityEngine.Object.Instantiate(_trailPrefab!, snail.position, Quaternion.identity);
+            trail.name = "Shellsnail_Trail";
+            OurTrails[trail.Pointer] = trail;
+            trail.config = _config;
+            trail.damage = _trailPrefab!.damage * ModConfig.TrailDamageMultiplier.Value;
+            trail.despawnDelay = ModConfig.TrailSeconds.Value;
+            if (enemy.enemyDifficultyParameters != null) trail.Construct(enemy.enemyDifficultyParameters);
+            var no = __instance.GetComponent<NetworkObject>();
+            trail.Initialize(snail, no != null ? no.NetworkObjectId : 0UL);
+            TrailBySnail[__instance.Pointer] = trail;
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("trail-spawn", ex, Time.realtimeSinceStartup);
+        }
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(EnemyNavigationController), nameof(EnemyNavigationController.OnNetworkDespawn))]
+    private static void OnDespawn(EnemyNavigationController __instance)
+    {
+        if (!TrailBySnail.TryGetValue(__instance.Pointer, out var trail)) return;
+        TrailBySnail.Remove(__instance.Pointer);
+        try
+        {
+            if (trail != null && !trail.WasCollected) trail.StartDespawn();
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("trail-despawn", ex, Time.realtimeSinceStartup);
+        }
+    }
+
+    /// <summary>Our trails make their own segments: the jellyfish pool only exists on the jellyfish map.</summary>
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(JellyfishDamageTrail), nameof(JellyfishDamageTrail.GetSegmentInstance))]
+    private static bool OwnSegment(JellyfishDamageTrail __instance, ref JellyfishDamageTrailSegment __result)
+    {
+        if (!OurTrails.ContainsKey(__instance.Pointer)) return true;
+        var seg = UnityEngine.Object.Instantiate(_config!.JellyfishDamageTrailSegmentPrefab);
+        seg.name = "Shellsnail_TrailSegment";
+        float k = ModConfig.TrailSize.Value;
+        seg.randomScale = seg.randomScale * k;
+        seg.randomPositionOffset = seg.randomPositionOffset * k;
+        OurSegments[seg.Pointer] = seg;
+        ModLog.InfoOnce("trail-seg", $"Snail trail: first segment placed (lasts {ModConfig.TrailSeconds.Value:0.#} s, size x{k:0.##}).");
+        __result = seg;
+        return false;
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(JellyfishDamageTrail), nameof(JellyfishDamageTrail.DamagePlayer))]
+    private static void LogFirstHit(JellyfishDamageTrail __instance)
+    {
+        if (OurTrails.ContainsKey(__instance.Pointer)) ModLog.InfoOnce("trail-hit", "Snail trail: first damage tick on a player.");
+    }
+
+    /// <summary>If the trail hands our segment back to the jellyfish pool, destroy it instead.</summary>
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(JellyfishTrailSegmentPool), nameof(JellyfishTrailSegmentPool.Release))]
+    private static bool KeepOwnSegmentsOutOfPool(JellyfishDamageTrailSegment segment)
+    {
+        if (segment == null || !OurSegments.Remove(segment.Pointer)) return true;
+        UnityEngine.Object.Destroy(segment.gameObject);
+        return false;
+    }
+
+    /// <summary>Off the jellyfish map there is no segment pool; the trail may still ask for it, so make an empty one.</summary>
+    private static void EnsurePool()
+    {
+        try
+        {
+            if (Singleton<JellyfishTrailSegmentPool>.Instance != null) return;
+            var go = new GameObject("SpellBrigadeMonsters_TrailSegmentPool");
+            go.SetActive(false);
+            var pool = go.AddComponent<JellyfishTrailSegmentPool>();
+            pool.config = _config;
+            go.SetActive(true);
+            ModLog.Info($"Snail trail: no jellyfish segment pool on this map; made one ({(Singleton<JellyfishTrailSegmentPool>.Instance != null ? "registered" : "not registered")}).");
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("trail-pool", ex, Time.realtimeSinceStartup);
+        }
+    }
+
+    /// <summary>... and destroy them instead of returning them to that pool.</summary>
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(JellyfishDamageTrailSegment), nameof(JellyfishDamageTrailSegment.HandleDestroy))]
+    private static bool DestroyOwnSegment(JellyfishDamageTrailSegment __instance)
+    {
+        if (!OurSegments.Remove(__instance.Pointer)) return true;
+        UnityEngine.Object.Destroy(__instance.gameObject);
+        return false;
+    }
+
+    private static readonly List<IntPtr> Gone = new();
+
+    /// <summary>Forget trails and segments that no longer exist (despawned, or destroyed with the scene).</summary>
+    public static void Prune()
+    {
+        foreach (var kv in OurTrails) if (kv.Value == null || kv.Value.WasCollected) Gone.Add(kv.Key);
+        foreach (var k in Gone) OurTrails.Remove(k);
+        Gone.Clear();
+        foreach (var kv in OurSegments) if (kv.Value == null || kv.Value.WasCollected) Gone.Add(kv.Key);
+        foreach (var k in Gone) OurSegments.Remove(k);
+        Gone.Clear();
+        foreach (var kv in TrailBySnail) if (kv.Value == null || kv.Value.WasCollected) Gone.Add(kv.Key);
+        foreach (var k in Gone) TrailBySnail.Remove(k);
+        Gone.Clear();
+    }
+}

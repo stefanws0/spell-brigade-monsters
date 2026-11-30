@@ -44,6 +44,16 @@ internal static class ModConfig
     public static MonsterConfig Leapling = null!;
     public static ConfigEntry<int> LeaplingPackSize = null!;
     public static ConfigEntry<bool> DebugHotkey = null!;
+    public static ConfigEntry<bool> TrailEnabled = null!;
+    public static ConfigEntry<float> TrailSeconds = null!;
+    public static ConfigEntry<float> TrailDamageMultiplier = null!;
+    public static ConfigEntry<float> TrailSize = null!;
+    public static ConfigEntry<bool> LeapEnabled = null!;
+    public static ConfigEntry<float> LeapCooldown = null!;
+    public static ConfigEntry<float> LeapSpeedBoost = null!;
+    public static ConfigEntry<float> LeapHeight = null!;
+    public static ConfigEntry<float> LeapMinDistance = null!;
+    public static ConfigEntry<float> LeapMaxDistance = null!;
 
     public static void Init(ConfigFile cfg)
     {
@@ -51,6 +61,24 @@ internal static class ModConfig
         Leapling = MonsterConfig.Bind(cfg, "Leapling", "Crabling", share: 0.02f, fromWave: 2, hp: 0.6f, dmg: 1f, speed: 1.0f, xp: 1f);
         LeaplingPackSize = cfg.Bind("Leapling", "PackSize", 5,
             new ConfigDescription("Leaplings arrive in packs: when the wave picks one, this many spawn together. Host only.", new AcceptableValueRange<int>(1, 12)));
+        TrailEnabled = cfg.Bind("Shellsnail", "Trail", true, "The Shellsnail leaves a damaging trail behind it (the game's own jellyfish trail). Every co-op player should use the same settings.");
+        TrailSeconds = cfg.Bind("Shellsnail", "TrailSeconds", 3f,
+            new ConfigDescription("How long each bit of the trail stays on the ground.", new AcceptableValueRange<float>(0.5f, 15f)));
+        TrailDamageMultiplier = cfg.Bind("Shellsnail", "TrailDamageMultiplier", 1f,
+            new ConfigDescription("Trail damage per tick as a multiple of the jellyfish trail's (the game then scales it for difficulty as usual).", new AcceptableValueRange<float>(0f, 10f)));
+        TrailSize = cfg.Bind("Shellsnail", "TrailSize", 0.6f,
+            new ConfigDescription("Size of the trail bits (and their damage area) as a multiple of the jellyfish trail's.", new AcceptableValueRange<float>(0.2f, 3f)));
+        LeapEnabled = cfg.Bind("Leapling", "Leap", true, "Now and then a Leapling makes one long, high leap at a nearby player. Host only.");
+        LeapCooldown = cfg.Bind("Leapling", "LeapCooldown", 6f,
+            new ConfigDescription("Average seconds between one Leapling's leaps (each waits 75-125 % of this).", new AcceptableValueRange<float>(1f, 60f)));
+        LeapSpeedBoost = cfg.Bind("Leapling", "LeapSpeedBoost", 3f,
+            new ConfigDescription("A leap moves this many times faster than a normal hop, so it goes this many times as far.", new AcceptableValueRange<float>(1.2f, 6f)));
+        LeapHeight = cfg.Bind("Leapling", "LeapHeight", 0.8f,
+            new ConfigDescription("Extra height of a leap's arc in metres.", new AcceptableValueRange<float>(0f, 3f)));
+        LeapMinDistance = cfg.Bind("Leapling", "LeapMinDistance", 3.5f,
+            new ConfigDescription("Only leaps at a player at least this far away (m).", new AcceptableValueRange<float>(0f, 30f)));
+        LeapMaxDistance = cfg.Bind("Leapling", "LeapMaxDistance", 10f,
+            new ConfigDescription("... and at most this far away (m).", new AcceptableValueRange<float>(1f, 40f)));
         DebugHotkey = cfg.Bind("Debug", "Hotkey", false,
             "For testing: Ctrl+Shift+M spawns one Shellsnail and one Leapling pack a few metres from you (host only).");
     }

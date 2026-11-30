@@ -154,7 +154,7 @@ internal static class MonsterFactory
             {
                 agent.speed = stats.Speed;
                 // the Leapling hops: it must stop and go within a few frames (HopDriver), not ease in over a second
-                if (def == Monsters.Leapling) agent.acceleration = Mathf.Max(agent.acceleration, 60f);
+                if (def == Monsters.Leapling) agent.acceleration = Mathf.Max(agent.acceleration, 250f);
                 agent.radius = agent.radius * Mathf.Clamp(radius / Mathf.Max(0.05f, donorRadius), 0.5f, 3f);
             }
 
