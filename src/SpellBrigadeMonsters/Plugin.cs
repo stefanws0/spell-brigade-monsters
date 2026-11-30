@@ -8,6 +8,7 @@ using SpellBrigadeMonsters.Game;
 
 /// <summary>BepInEx entry point: config, Harmony patches and the per-frame runner.</summary>
 [BepInPlugin(Guid, Name, Version)]
+[BepInDependency("com.stefanws0.spellbrigadetestkit", BepInDependency.DependencyFlags.SoftDependency)]
 public class Plugin : BasePlugin
 {
     public const string Guid = "com.stefanws0.spellbrigademonsters";
@@ -37,6 +38,7 @@ public class Plugin : BasePlugin
         }
 
         AddComponent<MonstersRunner>();
+        KitSelfTest.Register();
         ModLog.Step("Load: done");
         ModLog.Info($"{Name} {Version} loaded: Shellsnail (EnemyType {Core.Monsters.Shellsnail.EnemyType}) and Leapling ({Core.Monsters.Leapling.EnemyType}). " +
                     "Every player in a co-op lobby needs this mod: the game refuses joins between players with different prefab lists.");

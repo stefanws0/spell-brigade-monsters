@@ -79,7 +79,7 @@ internal static class HopDriver
             try
             {
                 if (h.Leaping) Continue(h, t, now);
-                else if (leapOn && clipStart && now >= h.NextLeapAt) TryLeap(h, clip, now);
+                else if (leapOn && !TestHold && clipStart && now >= h.NextLeapAt) TryLeap(h, clip, now);
                 if (h.CheckAt > 0f && now >= h.CheckAt) Check(h);
             }
             catch (Exception ex)
@@ -101,7 +101,8 @@ internal static class HopDriver
         if (nav.IsMovementLocked() || nav.GetSpeedMultiplier() < 0.99f) return; // frozen, slowed or busy: not now
         var from = nav.transform.position;
         var player = NearestPlayer(from, out float d);
-        float length = LeapPlan.Length(d, ModConfig.LeapMinDistance.Value, ModConfig.LeapMaxDistance.Value);
+        float min = _testMin && KitSelfTest.Active ? 2.8f : ModConfig.LeapMinDistance.Value;
+        float length = LeapPlan.Length(d, min, ModConfig.LeapMaxDistance.Value);
         if (player == null || length <= 0f) return;
         var dir = player.Value - from;
         dir.y = 0f;
@@ -146,7 +147,7 @@ internal static class HopDriver
         h.Leaping = false;
         Unlock(h);
         h.NextLeapAt = now + NextCooldown();
-        if (h.Number <= 3) h.CheckAt = now + 0.5f;
+        h.CheckAt = now + 0.5f;
     }
 
     /// <summary>Moves the navigator (the host's pathfinding agent the Leapling follows) onto the landing spot.</summary>
@@ -181,14 +182,38 @@ internal static class HopDriver
     {
         h.CheckAt = -1f;
         var nav = h.Nav;
+        if (h.Number > 3 && !KitSelfTest.Active) return;
         var a = nav.GetNavigatorPosition() - h.Target;
         var b = nav.transform.position - h.Target;
         a.y = b.y = 0f;
+        Checks++;
+        LastAgentMiss = a.magnitude;
+        LastRootMiss = b.magnitude;
+        LastStillLocked = nav.IsMovementLocked();
         ModLog.Info($"Leap {h.Number} check: 0.5 s after landing the pathfinding agent is {a.magnitude:0.00} m and the Leapling {b.magnitude:0.00} m " +
                     $"from the landing spot; movement {(nav.IsMovementLocked() ? "still LOCKED" : "free")}.");
     }
 
     public static void Clear() => Hoppers.Clear();
+
+    // ---- for the self-test
+    public static int Checks { get; private set; }
+    public static float LastAgentMiss { get; private set; } = -1f;
+    public static float LastRootMiss { get; private set; } = -1f;
+    public static bool LastStillLocked { get; private set; }
+
+    /// <summary>Self-test: no leaps until LeapSoon.</summary>
+    public static bool TestHold;
+
+    /// <summary>Self-test: every Leapling may leap at the next clip start, at a player 2.8 m away or more.</summary>
+    public static void LeapSoon()
+    {
+        TestHold = false;
+        _testMin = true;
+        foreach (var h in Hoppers.Values) if (!h.Leaping) h.NextLeapAt = 0f;
+    }
+
+    private static bool _testMin;
 
     private static float NextCooldown() => ModConfig.LeapCooldown.Value * UnityEngine.Random.Range(0.75f, 1.25f);
 

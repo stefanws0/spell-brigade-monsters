@@ -243,6 +243,7 @@ internal static class FrogMotion
         f.LeapVisual.localScale = f.Visual.localScale;
         f.LeapRenderer.enabled = true;
         f.MainRenderer.enabled = false;
+        LeapsBegun++;
         if (++_seen <= 3) ModLog.Info($"Leap seen {_seen}: charge-up starts, {dir.magnitude:0.0} m to the landing spot.");
     }
 
@@ -264,6 +265,39 @@ internal static class FrogMotion
         f.TurnFrom = f.Facing;
         f.TurnStart = now;
         if (_seen <= 3) f.CheckAt = now + 0.5f;
+    }
+
+    // ---- for the self-test
+    public static int Count => Frogs.Count;
+    public static int LeapsBegun { get; private set; }
+
+    /// <summary>Phase (0..1) of the first leap playing, or -1.</summary>
+    public static float PlayingPhase()
+    {
+        foreach (var f in Frogs.Values)
+            if (f.Playing) return (float)((Time.timeSinceLevelLoad - f.Start) / HopMotion.LeapSeconds);
+        return -1f;
+    }
+
+    public static bool AnyLeap()
+    {
+        foreach (var f in Frogs.Values) if (f.Playing || f.Pending) return true;
+        return false;
+    }
+
+    /// <summary>The first live frog's model and root positions.</summary>
+    public static bool First(out Vector3 model, out Vector3 root)
+    {
+        foreach (var f in Frogs.Values)
+            if (f.Visual != null && !f.Visual.WasCollected && f.Root != null && !f.Root.WasCollected)
+            {
+                model = f.Visual.position;
+                root = f.Root.position;
+                return true;
+            }
+
+        model = root = Vector3.zero;
+        return false;
     }
 
     public static void Clear()

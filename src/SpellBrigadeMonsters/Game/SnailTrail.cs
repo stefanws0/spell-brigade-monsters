@@ -25,6 +25,23 @@ internal static class SnailTrail
     private static readonly Dictionary<IntPtr, (float born, JellyfishDamageTrail trail)> SegmentAge = new();
     private static readonly List<IntPtr> Expired = new();
 
+    // ---- for the self-test
+    public static int Placed { get; private set; }
+    public static int Faded { get; private set; }
+    public static int Trails => TrailBySnail.Count;
+
+    /// <summary>Live segments (not destroyed) placed more than this many seconds ago.</summary>
+    public static int LiveOlderThan(float seconds)
+    {
+        int n = 0;
+        float now = Time.time;
+        foreach (var kv in Born)
+            if (now - kv.Value.born > seconds && kv.Value.seg != null && !kv.Value.seg.WasCollected) n++;
+        return n;
+    }
+
+    private static readonly Dictionary<IntPtr, (float born, JellyfishDamageTrailSegment seg)> Born = new();
+
     private static bool LookUp()
     {
         if (_lookedUp) return _trailPrefab != null;
@@ -117,6 +134,8 @@ internal static class SnailTrail
         seg.randomPositionOffset = seg.randomPositionOffset * k;
         OurSegments[seg.Pointer] = seg;
         SegmentAge[seg.Pointer] = (Time.time, __instance);
+        Placed++;
+        if (KitSelfTest.Active) Born[seg.Pointer] = (Time.time, seg);
         ModLog.InfoOnce("trail-seg", $"Snail trail: first segment placed (lasts {ModConfig.TrailSeconds.Value:0.#} s, size x{k:0.##}).");
         __result = seg;
         return false;
@@ -195,6 +214,7 @@ internal static class SnailTrail
                 }
 
                 seg.DespawnAnimated();
+                Faded++;
             }
             catch (Exception ex)
             {
