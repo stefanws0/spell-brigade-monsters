@@ -37,3 +37,4 @@
 - Leapling landing warning and blob shadow belong to their frog: removed at once when it dies or despawns (they lingered on dead frogs). If the game holds the frog mid-leap (frozen, stunned, knocked back) the leap is called off and the warning removed, so no warning without a jump.
 - Urchin cluster spike 10 % smaller (0.81). Shards get their own material with a stronger golden glow from the tip so they read like the big spike; emission keyword enabled on both.
 - Self-test 720: kills a frog during its leap and checks its warning is gone.
+- Urchin spikes and shards keep flying (and the spike still splits) after their urchin dies: the game's destroy calls are skipped for our projectiles while they have life left, have not hit anything, and their urchin is dead. Self-test 740 kills the urchin right after a shot and checks the spike still splits.

@@ -243,14 +243,17 @@ internal static class UrchinSpines
         if (_shardPrefab == null || _shardConfig == null) return;
         var at = f.P.transform.position;
         var owner = f.P.healthContainer;
-        var spawner = owner != null && !owner.WasCollected && owner.gameObject.activeInHierarchy ? owner.GetComponent<EnemyProjectileSpawner>() : null;
-        var dark = spawner != null ? spawner.darkEffectHandler : null;
+        // Stefan 30 Nov: spikes must keep flying (and split) after their urchin dies. A dead urchin is pooled, not
+        // destroyed, so its parts are still there to hand to the shards; only a destroyed one (scene change) is not
+        var spawner = owner != null && !owner.WasCollected ? owner.GetComponent<EnemyProjectileSpawner>() : null;
+        var dark = spawner != null && !spawner.WasCollected ? spawner.darkEffectHandler : null;
         var diff = f.P.enemyDifficultyParameters;
+        Allow.Add(f.P.Pointer);
         f.P.StartFastDestroy();
         Splits++;
-        // the urchin is gone (killed, despawned): the game's projectile code needs its owner every frame (round 22:
-        // shards without one threw in EnemyProjectile.Update thousands of times), so the spike just pops
-        if (spawner == null || dark == null || diff == null)
+        // the urchin object is destroyed: the game's projectile code needs its owner every frame (round 22: shards
+        // without one threw in EnemyProjectile.Update thousands of times), so the spike just pops
+        if (spawner == null || dark == null || dark.WasCollected || diff == null)
         {
             ModLog.InfoOnce("urchin-split-orphan", "Urchin: a cluster spike outlived its urchin; it pops without shards.");
             return;
@@ -307,15 +310,71 @@ internal static class UrchinSpines
 
     public static int WindUps { get; private set; }
 
+    // ---- spikes outlive their urchin: the game ends an enemy's projectiles when the enemy dies (Stefan saw the
+    // spike vanish); ours fly on until they hit something, split, or run out of life
+    private static readonly System.Collections.Generic.Dictionary<IntPtr, (float born, float life)> Ours = new();
+    private static readonly System.Collections.Generic.HashSet<IntPtr> Hit = new();
+    private static readonly System.Collections.Generic.HashSet<IntPtr> Allow = new();
+    public static int KeptAfterDeath { get; private set; }
+
+    private static void Prune()
+    {
+        float now = Time.time;
+        var old = new System.Collections.Generic.List<IntPtr>();
+        foreach (var kv in Ours) if (now - kv.Value.born > kv.Value.life + 5f) old.Add(kv.Key);
+        foreach (var k in old) { Ours.Remove(k); Hit.Remove(k); Allow.Remove(k); }
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(EnemyProjectile), nameof(EnemyProjectile.HandleHit))]
+    private static void MarkHit(EnemyProjectile __instance)
+    {
+        if (Ours.ContainsKey(__instance.Pointer)) Hit.Add(__instance.Pointer);
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(EnemyProjectile), nameof(EnemyProjectile.StartFastDestroy))]
+    private static bool KeepFast(EnemyProjectile __instance) => Keep(__instance, "fast");
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(EnemyProjectile), nameof(EnemyProjectile.StartSlowDestroy))]
+    private static bool KeepSlow(EnemyProjectile __instance) => Keep(__instance, "slow");
+
+    /// <summary>False (skip the game's destroy) only for our spike or shard, mid-life, not hit, whose urchin is dead.</summary>
+    private static bool Keep(EnemyProjectile p, string kind)
+    {
+        try
+        {
+            var key = p.Pointer;
+            if (!Ours.TryGetValue(key, out var info)) return true;
+            if (Allow.Remove(key) || Hit.Contains(key)) return true;
+            if (Time.time - info.born >= info.life - 0.05f) return true; // its own life is over
+            var owner = p.healthContainer;
+            bool ownerAlive = owner != null && !owner.WasCollected && owner.gameObject.activeInHierarchy && owner.CurrentHealth > 0f;
+            if (ownerAlive) return true; // some other reason of the game's
+            KeptAfterDeath++;
+            if (KeptAfterDeath <= 2) ModLog.Info($"Urchin: its urchin died; a {(p.transform.Find(ShardVisualName) != null ? "shard" : "cluster spike")} keeps flying (game's {kind} destroy skipped).");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("spike-keep", ex, Time.realtimeSinceStartup);
+            return true;
+        }
+    }
+
     /// <summary>Point the spine along its flight on every peer (the projectile itself does not turn).</summary>
     [HarmonyPostfix]
     [HarmonyPatch(typeof(EnemyProjectile), nameof(EnemyProjectile.SetupInternal))]
-    private static void Aim(EnemyProjectile __instance, Vector3 direction)
+    private static void Aim(EnemyProjectile __instance, EnemyProjectileConfig config, Vector3 direction)
     {
         try
         {
             var vis = __instance.transform.Find(SpineVisualName) ?? __instance.transform.Find(ShardVisualName);
             if (vis == null) return;
+            Ours[__instance.Pointer] = (Time.time, config != null ? config.lifeTime : 6f);
+            Hit.Remove(__instance.Pointer);
+            if (Ours.Count > 512) Prune();
             var d = direction;
             d.y = 0f;
             if (d.sqrMagnitude < 1e-6f) return;

@@ -334,6 +334,26 @@ internal static class KitSelfTest
         yield return 0.12f;
         Capture("urchin-cluster-split");
         yield return 2.5f; // a few more volleys: most spikes should split, few should be stopped first
+        // a spike in flight outlives its urchin (Stefan 30 Nov: "shouldn't disappear when the mob dies"): kill the
+        // urchin right as it shoots, the spike must still split
+        {
+            int w1 = UrchinSpines.WindUps, sp1 = UrchinSpines.Splits, sh1 = UrchinSpines.Shards;
+            float killUntil = Time.realtimeSinceStartup + 8f;
+            yield return (Func<bool>)(() => UrchinSpines.WindUps > w1 || Time.realtimeSinceStartup > killUntil);
+            int killed = 0;
+            foreach (var hc in UnityEngine.Object.FindObjectsOfType<EnemyHealthContainer>())
+            {
+                var en = hc != null ? hc.GetComponent<Enemy>() : null;
+                if (en == null || (int)en.enemyType != Monsters.Urchin.EnemyType || hc.CurrentHealth <= 0f) continue;
+                hc.HealthDepleted(false);
+                killed++;
+            }
+
+            yield return 1.2f;
+            Mark($"urchin kill: {killed} urchin(s) killed right after a shot; then {UrchinSpines.Splits - sp1} split(s), {UrchinSpines.Shards - sh1} shards, spikes kept flying after death {UrchinSpines.KeptAfterDeath}x");
+            Check(killed > 0 && UrchinSpines.Splits > sp1, $"a spike still splits after its urchin died ({UrchinSpines.Splits - sp1} splits, {UrchinSpines.Shards - sh1} shards)");
+        }
+
         Quiet(false);
         int splitN = UrchinSpines.Splits - splits0, droppedN = UrchinSpines.Dropped - dropped0;
         Check(splitN >= 2 && splitN >= droppedN, $"most cluster spikes split before they hit anything ({splitN} split, {droppedN} stopped first)");
