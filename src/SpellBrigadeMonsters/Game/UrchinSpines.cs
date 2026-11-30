@@ -138,12 +138,17 @@ internal static class UrchinSpines
         public Transform Vis = null!;
         public Vector3 Dir;
         public float Born;
+        public IntPtr Destroy0; // the destroy coroutine it already had when set up (a pooled projectile keeps an old one)
     }
+
+    private static IntPtr DestroyPtr(EnemyProjectile p) => p.destroyCoroutine != null ? p.destroyCoroutine.Pointer : IntPtr.Zero;
+    private static bool _loggedDestroy0;
 
     private static readonly System.Collections.Generic.List<Flight> Flights = new();
 
     /// <summary>Self-test: cluster spikes split, and shards spawned.</summary>
     public static int Splits { get; private set; }
+    public static int Dropped { get; private set; } // spikes that hit something (or vanished) before they could split
     public static int Shards { get; private set; }
 
     // shards past their life (+1 s) are removed by us if the game's own code did not (an owner lost mid-flight)
@@ -173,9 +178,11 @@ internal static class UrchinSpines
             var f = Flights[i];
             try
             {
-                if (f.P == null || f.P.WasCollected || !f.P.gameObject.activeInHierarchy || f.P.destroyCoroutine != null)
+                if (f.P != null && !f.P.WasCollected && now - f.Born < 0.1f) f.Destroy0 = DestroyPtr(f.P); // a life timer started just after set-up
+                if (f.P == null || f.P.WasCollected || !f.P.gameObject.activeInHierarchy || (DestroyPtr(f.P) != IntPtr.Zero && DestroyPtr(f.P) != f.Destroy0))
                 {
                     Flights.RemoveAt(i); // it hit something (or ran out) before splitting
+                    Dropped++;
                     continue;
                 }
 
@@ -284,7 +291,18 @@ internal static class UrchinSpines
             if (vis.name == SpineVisualName)
             {
                 Recoil(__instance.transform.position);
-                Flights.Add(new Flight { P = __instance, Vis = vis, Dir = d.normalized, Born = Time.time });
+                // round 24: only 1 of 26 spikes split. A projectile already carries a destroy coroutine when set up
+                // (its life timer, or a stale one from the pool), so "has a destroy coroutine" did not mean "hit
+                // something": only a new one does
+                Flights.RemoveAll(x => x.P == null || x.P.WasCollected || x.P.Pointer == __instance.Pointer);
+                var d0 = DestroyPtr(__instance);
+                if (!_loggedDestroy0)
+                {
+                    _loggedDestroy0 = true;
+                    ModLog.Info($"Urchin: a new cluster spike {(d0 != IntPtr.Zero ? "already has" : "has no")} destroy coroutine when set up.");
+                }
+
+                Flights.Add(new Flight { P = __instance, Vis = vis, Dir = d.normalized, Born = Time.time, Destroy0 = d0 });
             }
         }
         catch (Exception ex)

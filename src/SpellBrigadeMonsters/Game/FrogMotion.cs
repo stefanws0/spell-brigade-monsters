@@ -349,8 +349,14 @@ internal static class FrogMotion
         f.LeapU = 0f;
         float s = f.Visual.localScale.x;
         float untilLand = HopMotion.Leap.AirEnd * HopMotion.LeapSeconds;
-        Fx.Spawn("Leapling_LandingWarning", Fx.Transparent("ring", Fx.RingTex), f.To, new Color(1f, 0.22f, 0.08f, 1f),
-            untilLand, Mathf.Max(2.0f, 2.2f * s), Mathf.Max(1.4f, 1.5f * s), fadeIn: 0.1f, fadeOut: 0.08f, pulse: 0f);
+        // round 24 reviewer: the soft sprite ring read as a blood stain. Now a crisp bright outline (mesh edge, ~0.12 m)
+        // that tightens onto the landing spot, and a faint fill that grows to meet it as the frog comes down
+        float ringD = Mathf.Max(1.4f, 1.5f * s);
+        var leapStart = Time.time;
+        Fx.Ring("Leapling_LandingWarning", f.To, new Color(1f, 0.32f, 0.05f, 1f), untilLand, ringD * 1.35f, ringD, 0.12f,
+            fadeIn: 0.1f, fadeOut: 0.06f, lift: 0.01f);
+        Fx.Ring("Leapling_LandingFill", f.To, new Color(1f, 0.22f, 0.04f, 0.3f), untilLand, 0f, ringD - 0.2f, 0f,
+            fadeIn: 0.05f, fadeOut: 0.06f, grow: () => { float u = Mathf.Clamp01((Time.time - leapStart) / untilLand); return u * u; });
         var frog = f;
         Fx.Spawn("Leapling_BlobShadow", Fx.Transparent("shadow", Fx.DiscTex), f.From, new Color(0f, 0f, 0f, 0.5f),
             HopMotion.LeapSeconds * HopMotion.Leap.SlideEnd, 0.95f * s, 0.95f * s, fadeIn: 0.1f, fadeOut: 0.1f,

@@ -185,8 +185,177 @@ internal static class Fx
         if (m.HasProperty("_SoftParticlesEnabled")) m.SetFloat("_SoftParticlesEnabled", 0f);
         m.DisableKeyword("_SOFTPARTICLES_ON");
         if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
+        ForceAlphaBlend(m);
         DecalMats[tex.name] = m;
         return m;
+    }
+
+    /// <summary>
+    /// The smoke material's own blend/colour mode, flipbook and fading made the round 24 ring a soft dark smudge:
+    /// copies are set to plain alpha blending with the texture and colour used as they are. Logs what it found once.
+    /// </summary>
+    private static void ForceAlphaBlend(Material m)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var prop in new[] { "_Surface", "_Blend", "_ColorMode", "_FlipbookBlending", "_SoftParticlesEnabled", "_CameraFadingEnabled", "_DistortionEnabled", "_SrcBlend", "_DstBlend", "_ZWrite" })
+            if (m.HasProperty(prop)) sb.Append($"{prop} {m.GetFloat(prop):0.##} ");
+        sb.Append("keywords: ").Append(string.Join(" ", m.shaderKeywords));
+        ModLog.InfoOnce("fx-blend", $"Effects: the smoke material had {sb}; copies now use plain alpha blending.");
+        if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+        if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 0f);
+        if (m.HasProperty("_ColorMode")) m.SetFloat("_ColorMode", 0f);
+        if (m.HasProperty("_FlipbookBlending")) m.SetFloat("_FlipbookBlending", 0f);
+        if (m.HasProperty("_CameraFadingEnabled")) m.SetFloat("_CameraFadingEnabled", 0f);
+        if (m.HasProperty("_DistortionEnabled")) m.SetFloat("_DistortionEnabled", 0f);
+        m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
+        foreach (var kw in new[] { "_ALPHAPREMULTIPLY_ON", "_ALPHAMODULATE_ON", "_COLOROVERLAY_ON", "_COLORCOLOR_ON", "_COLORADDSUBDIFF_ON",
+                     "_FLIPBOOKBLENDING_ON", "_DISTORTION_ON", "_FADING_ON", "_SOFTPARTICLES_ON", "_EMISSION" })
+            m.DisableKeyword(kw);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = 3001;
+    }
+
+    // ------------------------------------------------------------------ crisp shapes (mesh geometry, not a texture edge)
+
+    private static Texture2D? _white;
+    private static Texture2D WhiteTex => Keep(ref _white, () =>
+    {
+        var t = new Texture2D(4, 4, TextureFormat.RGBA32, false) { name = "SBM_White" };
+        var px = new Color[16];
+        for (int i = 0; i < 16; i++) px[i] = Color.white;
+        t.SetPixels(px);
+        t.Apply(false, true);
+        t.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        return t;
+    });
+
+    private static readonly Dictionary<string, Mesh> ShapeMeshes = new();
+
+    /// <summary>A flat ring (inner..0.5 radius) or disc (inner 0) in XZ, 1 m across, white vertex colours.</summary>
+    private static Mesh ShapeMesh(float inner)
+    {
+        string key = "SBM_Ring_" + Mathf.RoundToInt(inner * 1000f);
+        if (ShapeMeshes.TryGetValue(key, out var mesh) && mesh != null && !mesh.WasCollected) return mesh;
+        const int n = 72;
+        mesh = new Mesh { name = key };
+        bool disc = inner <= 0.001f;
+        var v = new Vector3[disc ? n + 1 : n * 2];
+        var c = new Color[v.Length];
+        var uv = new Vector2[v.Length];
+        var tris = new int[n * (disc ? 3 : 6)];
+        for (int i = 0; i < n; i++)
+        {
+            float a = i * Mathf.PI * 2f / n;
+            var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+            if (disc) v[i] = dir * 0.5f;
+            else
+            {
+                v[i * 2] = dir * 0.5f;
+                v[i * 2 + 1] = dir * inner;
+            }
+        }
+
+        if (disc) v[n] = Vector3.zero;
+        for (int i = 0; i < v.Length; i++)
+        {
+            c[i] = Color.white;
+            uv[i] = new Vector2(0.5f, 0.5f);
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + 1) % n;
+            if (disc)
+            {
+                tris[i * 3] = n; tris[i * 3 + 1] = j; tris[i * 3 + 2] = i;
+            }
+            else
+            {
+                int o0 = i * 2, i0 = i * 2 + 1, o1 = j * 2, i1 = j * 2 + 1;
+                tris[i * 6] = o0; tris[i * 6 + 1] = i0; tris[i * 6 + 2] = o1;
+                tris[i * 6 + 3] = o1; tris[i * 6 + 4] = i0; tris[i * 6 + 5] = i1;
+            }
+        }
+
+        mesh.vertices = v;
+        mesh.colors = c;
+        mesh.uv = uv;
+        mesh.triangles = tris;
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        mesh.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        ShapeMeshes[key] = mesh;
+        return mesh;
+    }
+
+    public sealed class Shape
+    {
+        public GameObject Go = null!;
+        public MeshRenderer Renderer = null!;
+        public Color Color;
+        public float Born, Life, Size0, Size1, FadeIn, FadeOut;
+        public Func<float>? Grow; // optional: 0..1 of the way from Size0 to Size1, instead of time
+    }
+
+    private static readonly List<Shape> Shapes = new();
+    public static int ShapesSpawned { get; private set; }
+
+    /// <summary>
+    /// A crisp flat ring (thickness in metres at the final size) or, with thickness 0, a filled disc, lying on the
+    /// ground. Its edge is mesh geometry, so it stays sharp from the game's high camera. Size goes from size0 to size1
+    /// over its life (or by `grow`), alpha fades in and out.
+    /// </summary>
+    public static Shape? Ring(string name, Vector3 at, Color color, float life, float size0, float size1, float thickness,
+        float fadeIn = 0.08f, float fadeOut = 0.1f, Func<float>? grow = null, float lift = 0f)
+    {
+        var dm = DecalMaterial(WhiteTex);
+        if (dm == null) return null;
+        var go = new GameObject(name);
+        Place(go);
+        go.transform.position = at + Vector3.up * (Lift + lift);
+        go.transform.localScale = new Vector3(size0, 1f, size0);
+        float inner = thickness <= 0f ? 0f : Mathf.Clamp(0.5f - thickness / Mathf.Max(0.2f, size1), 0.05f, 0.49f);
+        go.AddComponent<MeshFilter>().sharedMesh = ShapeMesh(inner);
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = dm;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        SetColor(r, new Color(color.r, color.g, color.b, 0f));
+        var sh = new Shape { Go = go, Renderer = r, Color = color, Born = Time.time, Life = life, Size0 = size0, Size1 = size1, FadeIn = fadeIn, FadeOut = fadeOut, Grow = grow };
+        Shapes.Add(sh);
+        ShapesSpawned++;
+        return sh;
+    }
+
+    /// <summary>Self-test: crisp shapes drawn by some camera right now.</summary>
+    public static int VisibleShapes()
+    {
+        int n = 0;
+        foreach (var sh in Shapes) if (sh.Renderer != null && !sh.Renderer.WasCollected && sh.Renderer.isVisible) n++;
+        return n;
+    }
+
+    private static void TickShapes(float now)
+    {
+        for (int i = Shapes.Count - 1; i >= 0; i--)
+        {
+            var sh = Shapes[i];
+            float age = now - sh.Born;
+            if (sh.Go == null || sh.Go.WasCollected || age >= sh.Life)
+            {
+                if (sh.Go != null && !sh.Go.WasCollected) UnityEngine.Object.Destroy(sh.Go);
+                Shapes.RemoveAt(i);
+                continue;
+            }
+
+            float k = sh.Grow != null ? Mathf.Clamp01(sh.Grow()) : (sh.Life > 0f ? age / sh.Life : 1f);
+            float size = Mathf.Lerp(sh.Size0, sh.Size1, k);
+            sh.Go.transform.localScale = new Vector3(size, 1f, size);
+            float a = Mathf.Min(sh.FadeIn > 0f ? age / sh.FadeIn : 1f, sh.FadeOut > 0f ? (sh.Life - age) / sh.FadeOut : 1f);
+            SetColor(sh.Renderer, new Color(sh.Color.r, sh.Color.g, sh.Color.b, sh.Color.a * Mathf.Clamp01(a)));
+        }
     }
     private static Material? _spriteMat;
 
@@ -344,6 +513,7 @@ internal static class Fx
     public static void Tick()
     {
         float now = Time.time;
+        TickShapes(now);
         for (int i = Decals.Count - 1; i >= 0; i--)
         {
             var d = Decals[i];
@@ -393,6 +563,9 @@ internal static class Fx
         foreach (var d in Decals)
             if (d.Go != null && !d.Go.WasCollected) UnityEngine.Object.Destroy(d.Go);
         Decals.Clear();
+        foreach (var sh in Shapes)
+            if (sh.Go != null && !sh.Go.WasCollected) UnityEngine.Object.Destroy(sh.Go);
+        Shapes.Clear();
         Pulses.Clear();
     }
 }

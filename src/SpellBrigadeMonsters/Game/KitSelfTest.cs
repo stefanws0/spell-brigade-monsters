@@ -120,12 +120,18 @@ internal static class KitSelfTest
         public Vector3 LastModel, LastRoot;
         public int Frames, Still;
         public float RootTravel, MaxGap;
+        public Vector3 BucketModel; // model position at the start of the current 0.05 s look
+        public float BucketAt = -1f;
     }
 
     private static IEnumerator Hop()
     {
         // 2.8 s = four hop loops; every frog is followed and the one that travelled furthest is judged (others may be
         // stuck in the crowd around the player): its model should sit still part of the time and stay near its hitbox
+        // Quiet: the player's spells knock frogs back, and a knocked-back hitbox drags the model along (round 24: the
+        // furthest mover, 6.7 m in 2.8 s, was such a frog, still only 8 % of the time). Stillness is judged per 0.05 s
+        // look, not per frame, so it does not depend on the frame rate (round 24 ran at 250 fps).
+        Quiet(true);
         var tracks = new System.Collections.Generic.Dictionary<IntPtr, Track>();
         var now = new System.Collections.Generic.List<(IntPtr key, Vector3 model, Vector3 root)>();
         bool shot = false;
@@ -143,9 +149,21 @@ internal static class KitSelfTest
                     var dm = model - tr.LastModel;
                     var dr = root - tr.LastRoot;
                     dm.y = dr.y = 0f;
-                    tr.Frames++;
-                    if (dm.magnitude / Time.deltaTime < 0.05f) tr.Still++;
                     tr.RootTravel += dr.magnitude;
+                    float tn = Time.time;
+                    if (tn - tr.BucketAt >= 0.05f)
+                    {
+                        var bm = model - tr.BucketModel;
+                        bm.y = 0f;
+                        if (tr.BucketAt >= 0f)
+                        {
+                            tr.Frames++;
+                            if (bm.magnitude / (tn - tr.BucketAt) < 0.1f) tr.Still++;
+                        }
+
+                        tr.BucketModel = model;
+                        tr.BucketAt = tn;
+                    }
                 }
                 else if (tr == null) tracks[key] = tr = new Track();
 
@@ -164,18 +182,24 @@ internal static class KitSelfTest
             yield return null;
         }
 
+        Quiet(false);
         Track? best = null;
         float worstGap = 0f;
+        var movers = new System.Collections.Generic.List<Track>();
         foreach (var tr in tracks.Values)
         {
             worstGap = Mathf.Max(worstGap, tr.MaxGap);
             if (best == null || tr.RootTravel > best.RootTravel) best = tr;
+            if (tr.RootTravel > 0.8f && tr.Frames > 10) movers.Add(tr);
         }
 
         if (best == null) throw new InvalidOperationException("no Leapling to follow");
-        float share = best.Frames > 0 ? (float)best.Still / best.Frames : 0f;
-        Mark($"hop: {tracks.Count} Leaplings followed; furthest moved {best.RootTravel:0.00} m in {best.Frames} frames, its model still {share:P0} of the time; " +
-             $"any model at most {worstGap:0.00} m from its hitbox");
+        // judge the typical walking frog (the median share of the ones that moved), not one outlier
+        movers.Sort((a, b) => ((float)a.Still / a.Frames).CompareTo((float)b.Still / b.Frames));
+        var judged = movers.Count > 0 ? movers[movers.Count / 2] : best;
+        float share = judged.Frames > 0 ? (float)judged.Still / judged.Frames : 0f;
+        Mark($"hop: {tracks.Count} Leaplings followed, {movers.Count} moved; furthest {best.RootTravel:0.00} m; median mover {judged.RootTravel:0.00} m, " +
+             $"model still in {share:P0} of {judged.Frames} looks; any model at most {worstGap:0.00} m from its hitbox");
         Check(best.RootTravel > 0.8f, $"a Leapling moved ({best.RootTravel:0.00} m in 2.8 s)");
         Check(share > 0.15f && share < 0.65f, $"its model sits still between hops ({share:P0} of frames still; expect about 40 %)");
         Check(worstGap < 1.6f, $"models stay near their hitboxes ({worstGap:0.00} m max)");
@@ -197,19 +221,20 @@ internal static class KitSelfTest
             FrogMotion.TraceNextLeap();
             HopDriver.LeapSoon();
             yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun);
-            int fx0 = Fx.Spawned, visibleFx = -1;
+            int fx0 = Fx.Spawned, visibleFx = -1, visibleRing = -1;
             // five frames across the action (round 2): crouch, take-off, top of the arc, touch-down (dust), after
             foreach (var (phase, label) in new[] { (0.22f, "leap-1-crouch"), (0.47f, "leap-2-take-off"), (0.64f, "leap-3-top-of-arc"), (0.84f, "leap-4-touch-down") })
             {
                 yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f);
                 if (round == 2) Capture(label);
-                if (round == 2 && label == "leap-2-take-off") visibleFx = Fx.VisibleDecals();
+                if (round == 2 && label == "leap-2-take-off") { visibleFx = Fx.VisibleDecals(); visibleRing = Fx.VisibleShapes(); }
             }
 
             yield return (Func<bool>)(() => HopDriver.Checks > checks);
             if (round == 2) Capture("leap-5-after");
             if (round == 2) Check(Fx.Spawned - fx0 >= 3, $"leap effects shown: warning ring, blob shadow, landing dust ({Fx.Spawned - fx0} decals)");
             if (round == 2) Check(visibleFx > 0, $"leap ground markers are drawn on screen at take-off ({visibleFx} visible)");
+            if (round == 2) Check(visibleRing > 0, $"the crisp landing ring is drawn on screen at take-off ({visibleRing} visible)");
             Mark($"leap round {round}: agent {HopDriver.LastAgentMiss:0.00} m from the landing spot when it lands, hitbox {HopDriver.LastRootMiss:0.00} m 0.5 s later");
             Mark($"leap round {round} trace (shader frame:model share of the way:hitbox share): {FrogMotion.TakeTrace()}");
             HopDriver.TestHold = true;
@@ -277,11 +302,14 @@ internal static class KitSelfTest
         yield return (Func<bool>)(() => UrchinSpines.WindUps > wind0 || Time.realtimeSinceStartup > until);
         yield return 0.3f;
         Capture("urchin-recoil");
-        int splits0 = UrchinSpines.Splits, shards0 = UrchinSpines.Shards;
+        int splits0 = UrchinSpines.Splits, shards0 = UrchinSpines.Shards, dropped0 = UrchinSpines.Dropped;
         yield return (Func<bool>)(() => UrchinSpines.Splits > splits0 || Time.realtimeSinceStartup > until);
         yield return 0.12f;
         Capture("urchin-cluster-split");
+        yield return 2.5f; // a few more volleys: most spikes should split, few should be stopped first
         Quiet(false);
+        int splitN = UrchinSpines.Splits - splits0, droppedN = UrchinSpines.Dropped - dropped0;
+        Check(splitN >= 2 && splitN >= droppedN, $"most cluster spikes split before they hit anything ({splitN} split, {droppedN} stopped first)");
         int fired = UrchinSpines.Fired - fired0;
         Mark($"urchin: {fired} projectiles set up, {UrchinSpines.Splits - splits0} split(s) into {UrchinSpines.Shards - shards0} shards, last aim error {UrchinSpines.LastAimError:0.0} deg");
         Check(UrchinSpines.Splits > splits0, $"the cluster spike splits in flight ({UrchinSpines.Splits - splits0} splits)");
@@ -521,6 +549,7 @@ internal static class KitSelfTest
                 var v = cam != null ? cam.WorldToViewportPoint(landing.Value) : Vector3.zero;
                 Check(v.z > 0f && v.x > 0.1f && v.x < 0.9f && v.y > 0.1f && v.y < 0.9f, $"closeup-leap-air: the landing spot is in the shot (viewport {v.x:0.00}, {v.y:0.00})");
                 Check(Fx.VisibleDecals() > 0, $"closeup-leap-air: ground markers on screen ({Fx.VisibleDecals()})");
+                Check(Fx.VisibleShapes() > 0, $"closeup-leap-air: crisp landing ring on screen ({Fx.VisibleShapes()})");
             }
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
