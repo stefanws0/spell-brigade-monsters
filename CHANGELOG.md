@@ -23,4 +23,5 @@
 - Leap warning ring is bigger and fully saturated red-orange; self-test 760 starts with an effects probe shot (four test markers drawn four ways) to find out which way of drawing shows.
 - Spine Urchin: new attack, a cluster spike. One big spine (spins up as it flies), which after 0.55 s pops and splits into a ring of 6 small spines (60 % damage each). Replaces the Spitter-like 3-spine fan. Config: Urchin.ClusterShards, Urchin.SplitAfterSeconds (old SpinesPerShot/Spread are gone).
 - Landing warning ring is a crisp steady outline; spore cloud warmer purple; self-test 750 kills its Sporecaps directly after 2 s (a shop pause left them alive). Runtime textures are kept from being unloaded.
+- Urchin spikes use Stefan's Meshy spike model (assets/UrchinSpike.obj/.png from tools/anim/spike.py; 302 triangles, painted texture, slight glow), big for the cluster spike and small for the shards. The code cone stays as a fallback.
 - Config per monster: on/off, spawn share, first wave, health/damage/speed/XP multipliers, visual scale (Shellsnail defaults to 0.75, about a Snipjaw's bulk); Leapling pack size; debug spawn hotkey.

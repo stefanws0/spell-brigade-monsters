@@ -56,10 +56,46 @@ internal static class UrchinSpines
         }
 
         ModLog.Info($"Urchin: the Spitter's projectile: {MonsterFactory.Describe(blob.transform)}");
-        var spine = MakeSpine(blob, holder, SpineName, SpineVisualName, 1.6f);
-        _shardPrefab = MakeSpine(blob, holder, ShardName, ShardVisualName, 0.8f);
+        var spine = MakeSpine(blob, holder, SpineName, SpineVisualName, 0.9f);
+        _shardPrefab = MakeSpine(blob, holder, ShardName, ShardVisualName, 0.5f);
         spawner.projectilePrefab = spine;
         ModLog.Info($"Urchin: cluster spike and shard projectiles ready (material shader {SpineMaterial(null)?.shader?.name ?? "none"}).");
+    }
+
+    private static Mesh? _spike;
+    private static Material? _spikeMat;
+    private static bool _spikeTried;
+
+    private static Mesh? SpikeModel()
+    {
+        if (_spikeTried) return _spike;
+        _spikeTried = true;
+        _spike = MonsterAssets.Obj("UrchinSpike.obj");
+        if (_spike != null) ModLog.Info($"Urchin: spike model {_spike.vertexCount} vertices, {_spike.triangles.Length / 3} triangles.");
+        return _spike;
+    }
+
+    /// <summary>The spike's painted texture on the same lit material as the old spine, with a little of its own
+    /// colour as glow so the dark purple still reads on grass.</summary>
+    private static Material? SpikeMaterial(Material? from)
+    {
+        if (_spikeMat != null) return _spikeMat;
+        var tex = MonsterAssets.Png("UrchinSpike.png");
+        var baseMat = SpineMaterial(from);
+        if (tex == null || baseMat == null) return null;
+        tex.wrapMode = TextureWrapMode.Repeat;
+        _spikeMat = new Material(baseMat) { name = "UrchinSpike", hideFlags = HideFlags.HideAndDontSave };
+        foreach (var prop in new[] { "_BaseMap", "_MainTex", "_BaseTexture" })
+            if (_spikeMat.HasProperty(prop)) _spikeMat.SetTexture(prop, tex);
+        if (_spikeMat.HasProperty("_EmissionMap"))
+        {
+            _spikeMat.SetTexture("_EmissionMap", tex);
+            _spikeMat.SetColor("_EmissionColor", new Color(0.55f, 0.45f, 0.55f));
+        }
+
+        if (_spikeMat.HasProperty("_Smoothness")) _spikeMat.SetFloat("_Smoothness", 0.45f); // a glassy glint
+        if (_spikeMat.HasProperty("_Cull")) _spikeMat.SetFloat("_Cull", 0f); // both sides: safe whatever the winding
+        return _spikeMat;
     }
 
     public const string ShardName = "Urchin_SpineShard";
@@ -81,11 +117,13 @@ internal static class UrchinSpines
 
         var vis = new GameObject(visualName);
         vis.transform.SetParent(spine.transform, false);
-        vis.transform.localScale = new Vector3(scale, scale, scale);
         vis.layer = spine.layer;
-        vis.AddComponent<MeshFilter>().sharedMesh = SpineMesh();
+        var model = SpikeModel();
+        // Stefan's Meshy spike (1 m, tip +Z), drawn a little slimmer and longer so it reads as a spine in flight
+        vis.transform.localScale = model != null ? new Vector3(0.8f * scale, 0.8f * scale, 1.3f * scale) : new Vector3(scale * 1.6f, scale * 1.6f, scale * 1.6f);
+        vis.AddComponent<MeshFilter>().sharedMesh = model ?? SpineMesh();
         var mr = vis.AddComponent<MeshRenderer>();
-        mr.sharedMaterial = SpineMaterial(baseMat);
+        mr.sharedMaterial = model != null ? SpikeMaterial(baseMat) ?? SpineMaterial(baseMat) : SpineMaterial(baseMat);
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         AddTrail(vis, scale);
         return spine;
@@ -236,7 +274,7 @@ internal static class UrchinSpines
         tr.time = 0.3f;
         tr.minVertexDistance = 0.05f;
         tr.widthMultiplier = 0.2f * scale;
-        tr.startColor = new Color(1f, 0.45f, 0.75f, 0.9f);
+        tr.startColor = new Color(0.9f, 0.4f, 0.9f, 0.85f);
         tr.endColor = new Color(0.9f, 0.3f, 0.7f, 0f);
         tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         tr.receiveShadows = false;

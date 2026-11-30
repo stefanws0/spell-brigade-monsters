@@ -43,7 +43,7 @@
 
   <!-- The creature files that ship next to the DLL (baked by tools/anim/bake.py; *_vat.png are review copies, not shipped). -->
   <ItemGroup>
-    <ModAsset Include="$(MSBuildThisFileDirectory)..\..\assets\*.sbm;$(MSBuildThisFileDirectory)..\..\assets\*.png" Exclude="$(MSBuildThisFileDirectory)..\..\assets\*_vat.png" />
+    <ModAsset Include="$(MSBuildThisFileDirectory)..\..\assets\*.sbm;$(MSBuildThisFileDirectory)..\..\assets\*.png;$(MSBuildThisFileDirectory)..\..\assets\*.obj" Exclude="$(MSBuildThisFileDirectory)..\..\assets\*_vat.png" />
   </ItemGroup>
 
   <!-- dotnet build src/SpellBrigadeMonsters -c Release -p:DeployToGame=true  → copies the DLL + model into BepInEx/plugins (game must be closed).

@@ -1,5 +1,6 @@
 namespace SpellBrigadeMonsters.Game;
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -82,6 +83,45 @@ internal static class MonsterAssets
         tex.LoadRawTextureData((Il2CppStructArray<byte>)d.Vat);
         tex.Apply(false, true);
         return tex;
+    }
+
+    /// <summary>A small static mesh from an OBJ next to the DLL, already in Unity space (tools/anim/spike.py):
+    /// v / vt lines and triangle faces "f a b c" that index both.</summary>
+    public static Mesh? Obj(string file)
+    {
+        var path = Path.Combine(Folder, file);
+        if (!File.Exists(path))
+        {
+            ModLog.Warn($"{file} not found next to the DLL.");
+            return null;
+        }
+
+        var v = new List<Vector3>();
+        var vt = new List<Vector2>();
+        var f = new List<int>();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var line in File.ReadAllLines(path))
+        {
+            var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length < 3) continue;
+            if (p[0] == "v") v.Add(new Vector3(float.Parse(p[1], inv), float.Parse(p[2], inv), float.Parse(p[3], inv)));
+            else if (p[0] == "vt") vt.Add(new Vector2(float.Parse(p[1], inv), float.Parse(p[2], inv)));
+            else if (p[0] == "f") for (int i = 1; i <= 3; i++) f.Add(int.Parse(p[i].Split('/')[0], inv) - 1);
+        }
+
+        if (v.Count == 0 || vt.Count != v.Count || f.Count == 0)
+        {
+            ModLog.Error($"{file}: unexpected layout ({v.Count} v, {vt.Count} vt, {f.Count / 3} faces).");
+            return null;
+        }
+
+        var mesh = new Mesh { name = Path.GetFileNameWithoutExtension(file), hideFlags = HideFlags.HideAndDontSave };
+        mesh.vertices = v.ToArray();
+        mesh.uv = vt.ToArray();
+        mesh.triangles = f.ToArray();
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
     }
 
     public static Texture2D? Png(string file, bool linear = false)
