@@ -146,8 +146,26 @@ internal static class UrchinSpines
     public static int Splits { get; private set; }
     public static int Shards { get; private set; }
 
+    // shards past their life (+1 s) are removed by us if the game's own code did not (an owner lost mid-flight)
+    private static readonly System.Collections.Generic.List<(GameObject go, float until)> Live = new();
+
     public static void Tick()
     {
+        if (Live.Count > 0)
+        {
+            float t = Time.time;
+            for (int j = Live.Count - 1; j >= 0; j--)
+            {
+                var (go, until) = Live[j];
+                if (go == null || go.WasCollected) Live.RemoveAt(j);
+                else if (t > until)
+                {
+                    UnityEngine.Object.Destroy(go);
+                    Live.RemoveAt(j);
+                }
+            }
+        }
+
         if (Flights.Count == 0) return;
         float now = Time.time, after = ModConfig.UrchinSplitAfter.Value;
         for (int i = Flights.Count - 1; i >= 0; i--)
@@ -171,7 +189,7 @@ internal static class UrchinSpines
             }
             catch (Exception ex)
             {
-                Flights.RemoveAt(i);
+                if (i < Flights.Count && Flights[i] == f) Flights.RemoveAt(i); // Split itself may have thrown after the removal
                 ModLog.ErrorThrottled("spine-split", ex, Time.realtimeSinceStartup);
             }
         }
@@ -182,8 +200,18 @@ internal static class UrchinSpines
         if (_shardPrefab == null || _shardConfig == null) return;
         var at = f.P.transform.position;
         var owner = f.P.healthContainer;
-        var dark = owner != null ? owner.GetComponent<EnemyProjectileSpawner>()?.darkEffectHandler : null;
+        var spawner = owner != null && !owner.WasCollected && owner.gameObject.activeInHierarchy ? owner.GetComponent<EnemyProjectileSpawner>() : null;
+        var dark = spawner != null ? spawner.darkEffectHandler : null;
         var diff = f.P.enemyDifficultyParameters;
+        f.P.StartFastDestroy();
+        Splits++;
+        // the urchin is gone (killed, despawned): the game's projectile code needs its owner every frame (round 22:
+        // shards without one threw in EnemyProjectile.Update thousands of times), so the spike just pops
+        if (spawner == null || dark == null || diff == null)
+        {
+            ModLog.InfoOnce("urchin-split-orphan", "Urchin: a cluster spike outlived its urchin; it pops without shards.");
+            return;
+        }
         int n = ModConfig.UrchinShards.Value;
         var flat = f.Dir;
         flat.y = 0f;
@@ -192,7 +220,9 @@ internal static class UrchinSpines
         for (int i = 0; i < n; i++)
         {
             var dir = Quaternion.Euler(0f, 360f * i / n, 0f) * flat; // a ring, one shard straight on
-            var go = UnityEngine.Object.Instantiate(_shardPrefab, at, Quaternion.LookRotation(dir, Vector3.up));
+            // started a little out along its way, so the shards do not overlap each other (or the popping spike)
+            // and count it as a hit (round 22: one shard of six left)
+            var go = UnityEngine.Object.Instantiate(_shardPrefab, at + dir * 0.75f, Quaternion.LookRotation(dir, Vector3.up));
             go.name = ShardName;
             go.SetActive(true);
             var p = go.GetComponent<EnemyProjectile>();
@@ -202,13 +232,12 @@ internal static class UrchinSpines
                 continue;
             }
 
-            if (diff != null) p.Construct(diff);
-            p.Setup(_shardConfig, dir, owner!, dark!, f.P.OwnerId);
+            p.Construct(diff);
+            p.Setup(_shardConfig, dir, owner!, dark, f.P.OwnerId);
             Shards++;
+            Live.Add((go, Time.time + _shardConfig.lifeTime + 1f));
         }
 
-        f.P.StartFastDestroy();
-        Splits++;
         Fx.Spawn("Urchin_SplitPop", Fx.Transparent("ring", Fx.RingTex), new Vector3(at.x, at.y - 0.6f, at.z), new Color(1f, 0.45f, 0.8f, 1f), 0.3f, 0.5f, 2.6f, fadeIn: 0.02f, fadeOut: 0.18f);
         ModLog.InfoOnce("urchin-split", $"Urchin: first cluster spike split into {n} at {at}.");
     }

@@ -113,6 +113,7 @@ internal static class MonsterFactory
         var visual = FindVisual(enemy.visualsRoot);
         if (visual == null) throw new InvalidOperationException($"{donor.name} has no MeshFilter under its VisualsRoot: {Describe(go.transform)}");
         visual.name = def.Name + "_Visual";
+        if (Fx.Layer < 0) Fx.Layer = visual.gameObject.layer; // effects draw on the layer the mob visuals use
         var filter = visual.GetComponent<MeshFilter>();
         var renderer = visual.GetComponent<MeshRenderer>();
         filter.sharedMesh = assets.Mesh;

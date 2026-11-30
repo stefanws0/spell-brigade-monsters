@@ -37,6 +37,30 @@ internal static class SporeCloud
                 var main = ps.main;
                 float a = main.startColor.color.a;
                 main.startColor = new ParticleSystem.MinMaxGradient(new Color(Spore.r, Spore.g, Spore.b, a));
+                // the colour-over-life gradient multiplies in too (round 22: still frost blue-white): keep its
+                // alpha, make its colour white so only our tint is left
+                var col = ps.colorOverLifetime;
+                if (col.enabled)
+                {
+                    var g = col.color.gradient;
+                    if (g != null)
+                    {
+                        var keys = g.colorKeys;
+                        for (int k = 0; k < keys.Length; k++)
+                        {
+                            var key = keys[k];
+                            key.color = Color.white;
+                            keys[k] = key;
+                        }
+
+                        var ng = new Gradient();
+                        ng.SetKeys(keys, g.alphaKeys);
+                        var mg = col.color;
+                        mg.mode = ParticleSystemGradientMode.Gradient;
+                        mg.gradient = ng;
+                        col.color = mg;
+                    }
+                }
                 systems++;
             }
             catch (Exception ex)
@@ -52,14 +76,22 @@ internal static class SporeCloud
             {
                 var m = shared[i];
                 if (m == null) continue;
-                var tinted = new Material(m) { name = m.name + " (spores)" };
-                foreach (var prop in new[] { "_BaseColor", "_Color", "_TintColor", "_MainColor" })
+                var tinted = new Material(m) { name = m.name + " (spores)", hideFlags = HideFlags.HideAndDontSave };
+                // every colour property of its shader (shader graphs name theirs freely), not only the usual names
+                var sh = tinted.shader;
+                var names = new System.Text.StringBuilder();
+                int count = sh != null ? sh.GetPropertyCount() : 0;
+                for (int pi = 0; pi < count; pi++)
                 {
-                    if (!tinted.HasProperty(prop)) continue;
+                    if (sh!.GetPropertyType(pi) != UnityEngine.Rendering.ShaderPropertyType.Color) continue;
+                    var prop = sh.GetPropertyName(pi);
                     var c = tinted.GetColor(prop);
                     float lum = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
                     tinted.SetColor(prop, new Color(Spore.r * lum, Spore.g * lum, Spore.b * lum, c.a));
+                    names.Append(prop).Append(' ');
                 }
+
+                ModLog.Info($"Sporecap: cloud material '{m.name}' ({sh?.name}) colours tinted: {names}");
 
                 shared[i] = tinted;
                 mats++;

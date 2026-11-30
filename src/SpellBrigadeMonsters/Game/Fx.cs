@@ -191,6 +191,7 @@ internal static class Fx
         var tex = mat != null ? mat.GetTexture("_BaseMap")?.TryCast<Texture2D>() : null;
         if (tex == null) return null;
         var go = new GameObject(name);
+        Place(go);
         go.transform.position = at + Vector3.up * Lift;
         go.transform.rotation = Quaternion.Euler(90f, UnityEngine.Random.Range(0f, 360f), 0f); // flat, facing up
         go.transform.localScale = new Vector3(size0, size0, 1f);
@@ -207,6 +208,24 @@ internal static class Fx
         Decals.Add(d);
         Spawned++;
         return d;
+    }
+
+    // Round 18-22: sprites made in the scene on the Default layer never showed (an effects probe proved it), while
+    // Loot Beams' sprites (under a DontDestroyOnLoad root) and our spine meshes (on the projectile's layer) do. So
+    // decals live under a DontDestroyOnLoad root, on the layer our monsters' own visuals use.
+    private static GameObject? _root;
+    public static int Layer = -1;
+
+    private static void Place(GameObject go)
+    {
+        if (_root == null || _root.WasCollected)
+        {
+            _root = new GameObject("SpellBrigadeMonsters_Fx");
+            UnityEngine.Object.DontDestroyOnLoad(_root);
+        }
+
+        go.transform.SetParent(_root.transform, false);
+        if (Layer >= 0) go.layer = Layer;
     }
 
     /// <summary>Height above the NavMesh: the painted ground sits a little above it, grass tufts higher still.</summary>
@@ -233,23 +252,19 @@ internal static class Fx
             return go;
         }
 
-        Sprite("SBM_Probe_FlatLow", at + new Vector3(-2.2f, 0.08f, 0f), Quaternion.Euler(90f, 0f, 0f), new Color(1f, 0.1f, 0.1f, 1f));
-        Sprite("SBM_Probe_FlatHigh", at + new Vector3(2.2f, 0.6f, 0f), Quaternion.Euler(90f, 0f, 0f), new Color(0.1f, 1f, 0.1f, 1f));
+        // red: DDOL root, Default layer; green: scene, monster layer; blue: DDOL root + monster layer (what decals
+        // now use); yellow: scene, Default layer (the old way, the control)
+        var red = Sprite("SBM_Probe_DdolDefault", at + new Vector3(-2.2f, Lift, 0f), Quaternion.Euler(90f, 0f, 0f), new Color(1f, 0.1f, 0.1f, 1f));
+        if (_root == null || _root.WasCollected) { _root = new GameObject("SpellBrigadeMonsters_Fx"); UnityEngine.Object.DontDestroyOnLoad(_root); }
+        red.transform.SetParent(_root.transform, true);
+        var green = Sprite("SBM_Probe_SceneMonsterLayer", at + new Vector3(2.2f, Lift, 0f), Quaternion.Euler(90f, 0f, 0f), new Color(0.1f, 1f, 0.1f, 1f));
+        if (Layer >= 0) green.layer = Layer;
+        var blue = Sprite("SBM_Probe_DdolMonsterLayer", at + new Vector3(0f, Lift, 2.2f), Quaternion.Euler(90f, 0f, 0f), new Color(0.2f, 0.4f, 1f, 1f));
+        blue.transform.SetParent(_root.transform, true);
+        if (Layer >= 0) blue.layer = Layer;
+        Sprite("SBM_Probe_SceneDefault", at + new Vector3(0f, Lift, -2.2f), Quaternion.Euler(90f, 0f, 0f), new Color(1f, 1f, 0.1f, 1f));
         var cam = Camera.main;
-        Sprite("SBM_Probe_Upright", at + new Vector3(0f, 1f, 2.2f), cam != null ? cam.transform.rotation : Quaternion.identity, new Color(0.2f, 0.4f, 1f, 1f));
-        var quad = new GameObject("SBM_Probe_MeshQuad");
-        quad.transform.position = at + new Vector3(0f, 0.08f, -2.2f);
-        quad.transform.localScale = new Vector3(2f, 1f, 2f);
-        quad.AddComponent<MeshFilter>().sharedMesh = Quad();
-        var mr = quad.AddComponent<MeshRenderer>();
-        var baseMat = SpriteMaterial();
-        if (baseMat != null)
-        {
-            var m = new Material(baseMat) { name = "SBM_ProbeQuadMat", mainTexture = RingTex };
-            m.color = new Color(1f, 1f, 0.1f, 1f);
-            mr.sharedMaterial = m;
-        }
-        objs.Add(quad);
+        sb.Append($"camera culling mask {(cam != null ? cam.cullingMask : 0):X8}, monster layer {Layer}; ");
         foreach (var o in objs)
         {
             var r = o.GetComponent<Renderer>();
