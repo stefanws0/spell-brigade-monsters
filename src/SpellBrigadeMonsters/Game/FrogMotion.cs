@@ -127,7 +127,7 @@ internal static class FrogMotion
     public static bool Order(LeapOrder order, bool local)
     {
         if (!ById.TryGetValue(order.NetworkObjectId, out var f) || f.Playing || f.Pending) return false;
-        double now = Time.timeSinceLevelLoad;
+        double now = ShaderClock.Now;
         double last = HopMotion.LastClipStart(now, HopMotion.LeapSeconds);
         f.Start = local && now - last < 0.1 ? last : HopMotion.NextClipStart(now, HopMotion.LeapSeconds);
         f.To = new Vector3(order.X, order.Y, order.Z);
@@ -138,7 +138,7 @@ internal static class FrogMotion
     public static void Tick()
     {
         if (Frogs.Count == 0) return;
-        double t = Time.timeSinceLevelLoad;
+        double t = ShaderClock.Now;
         float now = Time.time;
         float phase = HopMotion.Phase(t, HopMotion.Framerate, HopMotion.HopFrames);
         float progress = HopMotion.Hop.Progress(phase);
@@ -253,9 +253,9 @@ internal static class FrogMotion
         f.Playing = false;
         f.MainRenderer.enabled = true;
         f.LeapRenderer.enabled = false;
-        float u = HopMotion.Phase(Time.timeSinceLevelLoad, HopMotion.Framerate, HopMotion.HopFrames);
+        float u = HopMotion.Phase(ShaderClock.Now, HopMotion.Framerate, HopMotion.HopFrames);
         float lag = (u - HopMotion.Hop.Progress(u) + Lead) * HopMotion.Period;
-        var sample = f.Track.At(Time.timeSinceLevelLoad - lag) + (home - f.Root.position);
+        var sample = f.Track.At(ShaderClock.Now - lag) + (home - f.Root.position);
         f.Offset = f.To - sample;
         f.Offset.y = 0f;
         f.LastSample = sample;
@@ -275,7 +275,7 @@ internal static class FrogMotion
     public static float PlayingPhase()
     {
         foreach (var f in Frogs.Values)
-            if (f.Playing) return (float)((Time.timeSinceLevelLoad - f.Start) / HopMotion.LeapSeconds);
+            if (f.Playing) return (float)((ShaderClock.Now - f.Start) / HopMotion.LeapSeconds);
         return -1f;
     }
 

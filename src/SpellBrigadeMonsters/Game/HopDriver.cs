@@ -25,6 +25,8 @@ internal static class HopDriver
         public Vector3 Target;
         public int Number;
         public float CheckAt = -1f;
+        public int Tries;
+        public string How = "";
     }
 
     private static readonly Dictionary<IntPtr, Hopper> Hoppers = new();
@@ -61,7 +63,7 @@ internal static class HopDriver
     public static void Tick()
     {
         if (Hoppers.Count == 0) return;
-        double t = Time.timeSinceLevelLoad;
+        double t = ShaderClock.Now;
         float now = Time.time;
         double clip = HopMotion.LastClipStart(t, HopMotion.LeapSeconds);
         bool clipStart = clip != _lastClip && t - clip < 0.1;
@@ -137,31 +139,65 @@ internal static class HopDriver
     private static void Continue(Hopper h, double t, float now)
     {
         double u = (t - h.Start) / HopMotion.LeapSeconds;
-        if (!h.Landed && u >= HopMotion.LeapLand)
+        if (u < HopMotion.LeapLand) return;
+        if (!h.Landed)
         {
+            // self-test round 2: a warp while locked did not stick (the agent was back near the take-off spot), so
+            // unlock first, then put the agent down and tell the game it was an immediate move
             h.Landed = true;
-            PutDown(h);
+            Unlock(h);
+            h.Tries = 0;
         }
 
-        if (u < 0.9) return; // the slide and settle of the landing
+        var miss = h.Nav.GetNavigatorPosition() - h.Target;
+        miss.y = 0f;
+        if (miss.magnitude > 0.5f && h.Tries < 10)
+        {
+            h.Tries++;
+            h.How = PutDown(h);
+            return;
+        }
+
+        if (u < 0.9 && h.Tries < 10) return; // keep watching it until the landing settles
         h.Leaping = false;
-        Unlock(h);
         h.NextLeapAt = now + NextCooldown();
+        if (h.Number <= 3 || KitSelfTest.Active)
+            ModLog.Info($"Leap {h.Number}: put down with {h.How} in {h.Tries} tries, agent {miss.magnitude:0.00} m from the landing spot.");
         h.CheckAt = now + 0.5f;
     }
 
     /// <summary>Moves the navigator (the host's pathfinding agent the Leapling follows) onto the landing spot.</summary>
-    private static void PutDown(Hopper h)
+    private static string PutDown(Hopper h)
     {
         var nav = h.Nav;
         var go = nav.GetNavigator()?.GetGameObject();
         var agent = go != null ? go.GetComponent<NavMeshAgent>() : null;
+        string how;
         if (agent != null && agent.enabled && agent.isOnNavMesh)
         {
-            if (!agent.Warp(h.Target)) ModLog.WarnOnce("leap-warp", "Leap: the pathfinding agent refused the landing spot.");
+            how = agent.Warp(h.Target) ? "Warp" : "Warp(refused)";
         }
-        else if (go != null) go.transform.position = h.Target;
-        else nav.Move(h.Target - nav.GetNavigatorPosition());
+        else if (go != null)
+        {
+            go.transform.position = h.Target;
+            how = agent == null ? "transform(no agent)" : "transform(agent off)";
+        }
+        else
+        {
+            nav.Move(h.Target - nav.GetNavigatorPosition());
+            how = "Move";
+        }
+
+        try
+        {
+            nav.AddMovementSnapshotsForImmediateMovement();
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("leap-snap", ex, Time.realtimeSinceStartup);
+        }
+
+        return how;
     }
 
     private static void Unlock(Hopper h)

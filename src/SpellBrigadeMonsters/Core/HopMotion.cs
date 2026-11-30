@@ -86,7 +86,7 @@ public static class HopMotion
     /// <summary>Speed factor of the hop loop at phase u (0..1, wraps); averages 1.</summary>
     public static float SpeedFactor(float u) => Hop.Speed(u);
 
-    /// <summary>Loop phase of a vertex-animated mob at shader time t (the game's shaders use Time.timeSinceLevelLoad).</summary>
+    /// <summary>Loop phase of a vertex-animated mob at shader time t (see Game/ShaderClock).</summary>
     public static float Phase(double time, float framerate, int frames, float offsetFrames = 0f)
     {
         if (frames <= 0 || framerate <= 0f) return 0f;

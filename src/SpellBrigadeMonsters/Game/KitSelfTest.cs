@@ -104,6 +104,7 @@ internal static class KitSelfTest
         yield return (Func<bool>)(() => FrogMotion.Count >= frogs0 + 3 && SnailTrail.Trails >= trails0 + 1);
         yield return 0.3f; // they reach the player in about 3.5 s: the hop step measures them on the way
         Capture("monsters-spawned");
+        Mark(ShaderClock.Describe);
         Check(FrogMotion.Count >= 3, $"Leaplings registered for hop/leap drawing ({FrogMotion.Count})");
         Check(SnailTrail.Trails >= 1, $"Shellsnail has its trail ({SnailTrail.Trails})");
     }
@@ -136,7 +137,7 @@ internal static class KitSelfTest
                 lastModel = model;
                 lastRoot = root;
                 have = true;
-                float u = HopMotion.Phase(Time.timeSinceLevelLoad, HopMotion.Framerate, HopMotion.HopFrames);
+                float u = HopMotion.Phase(ShaderClock.Now, HopMotion.Framerate, HopMotion.HopFrames);
                 if (!shot && frames > 40 && u > 0.45f && u < 0.6f)
                 {
                     Capture("leaplings-mid-hop");
