@@ -22,6 +22,8 @@ from meshio import load_obj  # noqa: E402
 CREATURES = {
     'Shellsnail': 'shellsnail',
     'Leapling': 'leapling',
+    'Urchin': 'urchin',
+    'Sporecap': 'sporecap',
 }
 
 

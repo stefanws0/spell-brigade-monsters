@@ -86,7 +86,7 @@ internal static class SnailTrail
             if (!ModConfig.TrailEnabled.Value) return;
             var enemy = __instance.GetComponent<Enemy>();
             if (enemy == null || (int)enemy.enemyType != Monsters.Shellsnail.EnemyType || !LookUp() || _config?.JellyfishDamageTrailSegmentPrefab == null) return;
-            EnsurePool();
+            EnsurePool(enemy.enemyDifficultyParameters != null ? enemy.enemyDifficultyParameters.runData : null);
             var snail = __instance.transform;
             var trail = UnityEngine.Object.Instantiate(_trailPrefab!, snail.position, Quaternion.identity);
             trail.name = "Shellsnail_Trail";
@@ -159,7 +159,7 @@ internal static class SnailTrail
     }
 
     /// <summary>Off the jellyfish map there is no segment pool; the trail may still ask for it, so make an empty one.</summary>
-    private static void EnsurePool()
+    private static void EnsurePool(IRunData? runData)
     {
         try
         {
@@ -168,6 +168,10 @@ internal static class SnailTrail
             go.SetActive(false);
             var pool = go.AddComponent<JellyfishTrailSegmentPool>();
             pool.config = _config;
+            // the pool's Awake reads the run data (the game injects it): without it Awake threw a
+            // NullReferenceException half way through (every round until 30 Nov); the snail's own copy is the same one
+            if (runData != null) pool.Construct(runData);
+            else ModLog.WarnOnce("pool-rundata", "Snail trail: no run data for the segment pool; its setup may fail.");
             go.SetActive(true);
             ModLog.Info($"Snail trail: no jellyfish segment pool on this map; made one ({(Singleton<JellyfishTrailSegmentPool>.Instance != null ? "registered" : "not registered")}).");
         }

@@ -10,6 +10,8 @@ public class SbmFileTests
     [InlineData("Shellsnail", 48, 40f)]
     [InlineData("Leapling", 28, 40f)]
     [InlineData("Leapling_leap", 56, 40f)]
+    [InlineData("Urchin", 16, 40f)]
+    [InlineData("Sporecap", 15, 40f)]
     public void ShippedFilesParse(string name, int frames, float fps)
     {
         var f = Load(name);
@@ -23,11 +25,15 @@ public class SbmFileTests
     [Theory]
     [InlineData("Shellsnail", 2.0f, 2.4f)]   // 1.3 x Snipjaw (1.63 m)
     [InlineData("Leapling", 0.6f, 1.15f)]    // Crabling-sized (0.67 m), plus the hop
+    [InlineData("Urchin", 1.0f, 1.15f)]
+    [InlineData("Sporecap", 1.1f, 1.3f)]
     public void Heights(string name, float min, float max) => Assert.InRange(Load(name).Height, min, max);
 
     [Theory]
     [InlineData("Shellsnail")]
     [InlineData("Leapling")]
+    [InlineData("Urchin")]
+    [InlineData("Sporecap")]
     public void Frame0MatchesStoredPositionsAndLoopIsSeamless(string name)
     {
         var f = Load(name);
@@ -48,6 +54,8 @@ public class SbmFileTests
     [Theory]
     [InlineData("Shellsnail")]
     [InlineData("Leapling")]
+    [InlineData("Urchin")]
+    [InlineData("Sporecap")]
     public void StaysOnTheGround(string name)
     {
         var f = Load(name);

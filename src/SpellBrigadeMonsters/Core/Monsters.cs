@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-/// <summary>The two creatures and everything every co-op peer must agree on.</summary>
+/// <summary>The creatures and everything every co-op peer must agree on.</summary>
 public sealed class MonsterDef
 {
     public string Name { get; init; } = "";
@@ -24,6 +24,8 @@ public static class Monsters
 {
     public const int Crabling = 0;
     public const int Snipjaw = 3;
+    public const int Spitter = 8;
+    public const int Stinkbug = 20;
 
     /// <summary>Slow tank: a fat snail with a spiked shell.</summary>
     public static readonly MonsterDef Shellsnail = new() { Name = "Shellsnail", EnemyType = 1000, DonorType = Snipjaw };
@@ -31,7 +33,13 @@ public static class Monsters
     /// <summary>Fast frog-like hopper that arrives in packs.</summary>
     public static readonly MonsterDef Leapling = new() { Name = "Leapling", EnemyType = 1001, DonorType = Crabling };
 
-    public static readonly MonsterDef[] All = { Shellsnail, Leapling };
+    /// <summary>Ranged: a spiky ball on four legs that stays back and shoots a fan of spines (the Spitter's shooter).</summary>
+    public static readonly MonsterDef Urchin = new() { Name = "Urchin", EnemyType = 1002, DonorType = Spitter };
+
+    /// <summary>Walking mushroom that bursts into a lingering spore cloud when it dies (the Stinkbug's death cloud).</summary>
+    public static readonly MonsterDef Sporecap = new() { Name = "Sporecap", EnemyType = 1003, DonorType = Stinkbug };
+
+    public static readonly MonsterDef[] All = { Shellsnail, Leapling, Urchin, Sporecap };
 
     /// <summary>Every EnemyType at or above this is a modded one (kept out of analytics).</summary>
     public const int FirstModdedType = 1000;

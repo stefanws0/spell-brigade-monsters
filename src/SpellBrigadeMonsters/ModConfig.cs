@@ -2,7 +2,7 @@ namespace SpellBrigadeMonsters;
 
 using BepInEx.Configuration;
 
-/// <summary>One monster's settings ([Shellsnail] / [Leapling] in the .cfg).</summary>
+/// <summary>One monster's settings ([Shellsnail], [Leapling], [Urchin], [Sporecap] in the .cfg).</summary>
 internal sealed class MonsterConfig
 {
     public ConfigEntry<bool> Enabled = null!;
@@ -42,6 +42,10 @@ internal static class ModConfig
 {
     public static MonsterConfig Shellsnail = null!;
     public static MonsterConfig Leapling = null!;
+    public static MonsterConfig Urchin = null!;
+    public static MonsterConfig Sporecap = null!;
+    public static ConfigEntry<int> UrchinSpines = null!;
+    public static ConfigEntry<float> UrchinSpread = null!;
     public static ConfigEntry<int> LeaplingPackSize = null!;
     public static ConfigEntry<bool> DebugHotkey = null!;
     public static ConfigEntry<bool> TrailEnabled = null!;
@@ -57,6 +61,12 @@ internal static class ModConfig
     {
         Shellsnail = MonsterConfig.Bind(cfg, "Shellsnail", "Snipjaw", share: 0.03f, fromWave: 4, hp: 3f, dmg: 1.5f, speed: 0.6f, xp: 2.5f, scale: 0.75f);
         Leapling = MonsterConfig.Bind(cfg, "Leapling", "Crabling", share: 0.02f, fromWave: 2, hp: 0.6f, dmg: 1f, speed: 1.0f, xp: 1f);
+        Urchin = MonsterConfig.Bind(cfg, "Urchin", "Spitter", share: 0.025f, fromWave: 3, hp: 1.2f, dmg: 1f, speed: 1f, xp: 1.5f);
+        Sporecap = MonsterConfig.Bind(cfg, "Sporecap", "Stinkbug", share: 0.03f, fromWave: 2, hp: 1f, dmg: 1f, speed: 1f, xp: 1f);
+        UrchinSpines = cfg.Bind("Urchin", "SpinesPerShot", 3,
+            new ConfigDescription("The Spine Urchin shoots a fan of this many spines (the Spitter shoots one). Every co-op player should use the same value.", new AcceptableValueRange<int>(1, 9)));
+        UrchinSpread = cfg.Bind("Urchin", "Spread", 24f,
+            new ConfigDescription("Angle between the outer spines of a fan (degrees).", new AcceptableValueRange<float>(0f, 120f)));
         LeaplingPackSize = cfg.Bind("Leapling", "PackSize", 5,
             new ConfigDescription("Leaplings arrive in packs: when the wave picks one, this many spawn together. Host only.", new AcceptableValueRange<int>(1, 12)));
         TrailEnabled = cfg.Bind("Shellsnail", "Trail", true, "The Shellsnail leaves a damaging trail behind it (the game's own jellyfish trail). Every co-op player should use the same settings.");
@@ -74,8 +84,9 @@ internal static class ModConfig
         LeapMaxDistance = cfg.Bind("Leapling", "LeapMaxDistance", 10f,
             new ConfigDescription("... and at most this far away (m).", new AcceptableValueRange<float>(1f, 40f)));
         DebugHotkey = cfg.Bind("Debug", "Hotkey", false,
-            "For testing: Ctrl+Shift+M spawns one Shellsnail and one Leapling pack a few metres from you (host only).");
+            "For testing: Ctrl+Shift+M spawns one of each monster (a Leapling pack) a few metres from you (host only).");
     }
 
-    public static MonsterConfig For(Core.MonsterDef def) => def == Core.Monsters.Shellsnail ? Shellsnail : Leapling;
+    public static MonsterConfig For(Core.MonsterDef def) =>
+        def == Core.Monsters.Shellsnail ? Shellsnail : def == Core.Monsters.Urchin ? Urchin : def == Core.Monsters.Sporecap ? Sporecap : Leapling;
 }

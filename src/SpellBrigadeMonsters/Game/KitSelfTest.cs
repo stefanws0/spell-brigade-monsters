@@ -42,6 +42,8 @@ internal static class KitSelfTest
             add.Invoke(null, new object[] { Mod, "Leapling hop-and-stop", 710, (Func<IEnumerator>)Hop });
             add.Invoke(null, new object[] { Mod, "Leapling charge-up leap", 720, (Func<IEnumerator>)Leap });
             add.Invoke(null, new object[] { Mod, "Shellsnail trail fades", 730, (Func<IEnumerator>)Trail });
+            add.Invoke(null, new object[] { Mod, "Spine Urchin shoots a fan of spines", 740, (Func<IEnumerator>)UrchinShoots });
+            add.Invoke(null, new object[] { Mod, "Sporecap walks and leaves a spore cloud", 750, (Func<IEnumerator>)SporecapCloud });
             ModLog.Info("Test Kit found: Monsters self-test steps added (700-730).");
         }
         catch (Exception ex)
@@ -222,5 +224,46 @@ internal static class KitSelfTest
         Check(SnailTrail.Faded > faded0 || (live0 == 0 && SnailTrail.Placed == faded0 + live0),
             $"trail bits fade ({SnailTrail.Faded - faded0} in the last {life + 3f:0.#} s, {live0} were out when it started)");
         Check(old == 0, $"no trail bit lives longer than {life + 2.5f:0.#} s ({old} do)");
+        Mark($"upright guard: {Upright.Count} models watched, corrected {Upright.Corrections}x, worst tilt {Upright.WorstTilt:0} deg (see the log for what tilted them)");
+    }
+
+    private static IEnumerator UrchinShoots()
+    {
+        var me = LocalPlayer();
+        if (me == null) throw new InvalidOperationException("no local player");
+        if (!MonsterFactory.ByType.ContainsKey(Monsters.Urchin.EnemyType)) throw new InvalidOperationException("the Urchin was not built (see SpellBrigadeMonsters.log)");
+        int fired0 = UrchinSpines.Fired;
+        SpawnTough(me.position, (Monsters.Urchin, 60f, 8f), (Monsters.Urchin, 300f, 8f));
+        yield return 1.2f;
+        Capture("urchins-walking");
+        float until = Time.realtimeSinceStartup + 15f;
+        yield return (Func<bool>)(() => UrchinSpines.InFlight() >= 2 || Time.realtimeSinceStartup > until);
+        Capture("urchin-spines-in-flight");
+        yield return (Func<bool>)(() => UrchinSpines.Fired >= fired0 + ModConfig.UrchinSpines.Value || Time.realtimeSinceStartup > until);
+        int fired = UrchinSpines.Fired - fired0;
+        Mark($"urchin: {fired} spines fired, last aim error {UrchinSpines.LastAimError:0.0} deg; models corrected upright {Upright.Corrections}x (worst tilt {Upright.WorstTilt:0} deg)");
+        Check(fired >= ModConfig.UrchinSpines.Value, $"Spine Urchins shoot spines ({fired} in 15 s)");
+        Check(UrchinSpines.LastAimError >= 0f && UrchinSpines.LastAimError < 2f, $"spines fly point first ({UrchinSpines.LastAimError:0.0} deg off)");
+    }
+
+    private static IEnumerator SporecapCloud()
+    {
+        var me = LocalPlayer();
+        if (me == null) throw new InvalidOperationException("no local player");
+        if (!MonsterFactory.ByType.ContainsKey(Monsters.Sporecap.EnemyType)) throw new InvalidOperationException("the Sporecap was not built (see SpellBrigadeMonsters.log)");
+        SpawnTough(me.position, (Monsters.Sporecap, 120f, 7f));
+        yield return 1.5f;
+        Capture("sporecap-walking");
+        int zones0 = UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>().Length;
+        // normal health: the player's spells kill these within seconds
+        SpawnAt(Monsters.Sporecap, me.position, 200f, 3.5f);
+        SpawnAt(Monsters.Sporecap, me.position, 240f, 3.5f);
+        float until = Time.realtimeSinceStartup + 20f;
+        yield return (Func<bool>)(() => UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>().Length > zones0 || Time.realtimeSinceStartup > until);
+        int zones = UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>().Length - zones0;
+        yield return 0.4f;
+        Capture("spore-cloud");
+        Mark($"sporecap: {zones} spore cloud(s) after the kills; models corrected upright {Upright.Corrections}x (worst tilt {Upright.WorstTilt:0} deg)");
+        Check(zones > 0, $"a dead Sporecap leaves a spore cloud ({zones})");
     }
 }

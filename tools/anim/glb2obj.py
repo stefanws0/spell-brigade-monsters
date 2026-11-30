@@ -70,14 +70,22 @@ def main(path, out, name):
     Image.open(io.BytesIO(data)).convert('RGB').save(os.path.join(out, name + '.png'))
     with open(os.path.join(out, name + '.mtl'), 'w') as f:
         f.write(f'newmtl {name}\nmap_Kd {name}.png\n')
+    # glTF splits a point at every UV seam; weld those copies (same position) into one OBJ "v" so the animation
+    # scripts see the real surface (bending a seam then opens no gap)
+    key = np.round(P, 5)
+    uniq, vi = np.unique(key, axis=0, return_inverse=True)
+    vi = vi.reshape(-1)
+    Pw = np.zeros((len(uniq), 3))
+    Pw[vi] = P
+    print(f'welded {len(P)} glTF vertices into {len(uniq)} points')
     with open(os.path.join(out, name + '.obj'), 'w') as f:
         f.write(f'mtllib {name}.mtl\nusemtl {name}\n')
-        for p in P:
+        for p in Pw:
             f.write(f'v {p[0]:.6f} {p[1]:.6f} {p[2]:.6f}\n')
         for t in UV:
             f.write(f'vt {t[0]:.6f} {1 - t[1]:.6f}\n')  # glTF UV origin is top-left
-        for a, c, d in I + 1:
-            f.write(f'f {a}/{a} {c}/{c} {d}/{d}\n')
+        for a, c, d in I:
+            f.write(f'f {vi[a] + 1}/{a + 1} {vi[c] + 1}/{c + 1} {vi[d] + 1}/{d + 1}\n')
 
 
 if __name__ == '__main__':

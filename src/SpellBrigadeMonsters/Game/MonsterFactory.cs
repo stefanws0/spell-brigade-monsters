@@ -111,7 +111,7 @@ internal static class MonsterFactory
 
         // ---- looks: the "<Donor>_Visual" child under VisualsRoot holds MeshFilter + MeshRenderer + VertexAnimationSpeedHandler
         var visual = FindVisual(enemy.visualsRoot);
-        if (visual == null) throw new InvalidOperationException($"{donor.name} has no MeshFilter under its VisualsRoot");
+        if (visual == null) throw new InvalidOperationException($"{donor.name} has no MeshFilter under its VisualsRoot: {Describe(go.transform)}");
         visual.name = def.Name + "_Visual";
         var filter = visual.GetComponent<MeshFilter>();
         var renderer = visual.GetComponent<MeshRenderer>();
@@ -121,6 +121,8 @@ internal static class MonsterFactory
         visual.transform.localPosition = Vector3.zero;
         visual.transform.localScale = new Vector3(scale, scale, scale);
         if (def == Monsters.Leapling) AddLeapVisual(enemy.visualsRoot, visual, renderer);
+        if (def != Monsters.Leapling && def != Monsters.Shellsnail) ModLog.Info($"{def.Name}: {donor.name} looks like: {Describe(go.transform)}");
+        if (def == Monsters.Urchin) UrchinSpines.Setup(go, _holder.transform);
 
         // ---- hitbox: one trigger sphere on the root, like every vanilla mob
         var d = assets.Data;
@@ -199,6 +201,19 @@ internal static class MonsterFactory
         r.renderingLayerMask = main.renderingLayerMask;
         r.enabled = false;
         ModLog.Info($"Leapling: leap clip ready ({clip.Data.Frames} frames, {clip.Data.LoopSeconds:0.00} s).");
+    }
+
+    /// <summary>One line per transform: path, active flag and component types (for the log, to see a donor's build).</summary>
+    public static string Describe(Transform root, int depth = 0)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(' ', depth * 2).Append(root.name).Append(root.gameObject.activeSelf ? "" : " (off)").Append(" [");
+        foreach (var c in root.GetComponents<Component>())
+            if (c != null) sb.Append(c.GetIl2CppType().Name).Append(' ');
+        sb.Append(']');
+        if (depth > 4) return sb.ToString();
+        for (int i = 0; i < root.childCount; i++) sb.Append(" | ").Append(Describe(root.GetChild(i), depth + 1));
+        return sb.ToString();
     }
 
     private static Transform? FindVisual(Transform? root)

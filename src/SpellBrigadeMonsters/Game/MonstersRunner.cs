@@ -90,6 +90,18 @@ public class MonstersRunner : MonoBehaviour
         }
     }
 
+    public void LateUpdate()
+    {
+        try
+        {
+            Upright.LateTick();
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("upright", ex, Time.realtimeSinceStartup);
+        }
+    }
+
     /// <summary>Marks a normal quit, so the next start can tell a crash from a clean exit.</summary>
     public void OnApplicationQuit() => ModLog.Step(ModLog.CleanExit);
 }
