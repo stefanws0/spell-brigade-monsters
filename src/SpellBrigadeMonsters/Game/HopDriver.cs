@@ -183,7 +183,7 @@ internal static class HopDriver
             gap.y = 0f;
             if (gap.sqrMagnitude > 0.0004f)
             {
-                nav.Move(Vector3.ClampMagnitude(gap, 2.5f));
+                nav.Move(Vector3.ClampMagnitude(gap, Mathf.Max(2.5f, 14f * Time.deltaTime))); // a long frame (hitch, screenshot) must not leave it short
                 h.Tries++;
             }
 

@@ -516,7 +516,14 @@ internal static class KitSelfTest
         int clouds = 0;
         foreach (var z in UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>())
             if (z != null && z.gameObject.name.StartsWith(SporeCloud.Name) && (z.transform.position - lastSeen).sqrMagnitude < 9f) clouds++;
-        Check(clouds > 0, $"closeup-spore-cloud: a spore cloud is out at the filmed spot ({clouds})");
+        float nearest = -1f;
+        foreach (var z in UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>())
+            if (z != null && z.gameObject.name.StartsWith(SporeCloud.Name))
+            {
+                float d = Vector3.Distance(z.transform.position, lastSeen);
+                if (nearest < 0f || d < nearest) nearest = d;
+            }
+        Check(clouds > 0, $"closeup-spore-cloud: a spore cloud is out at the filmed spot ({clouds} within 3 m; nearest {nearest:0.0} m, last burst at {SporeCloud.LastBurstAt})");
         FramedCapture("closeup-spore-cloud", lastSeen);
         yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         CloseUpOff();

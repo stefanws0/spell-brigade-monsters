@@ -417,7 +417,7 @@ internal static class FrogMotion
     public static Transform? PlayingVisual()
     {
         foreach (var f in Frogs.Values)
-            if (f.Playing && f.Visual != null && !f.Visual.WasCollected) return f.Visual;
+            if (f.Playing && f.LeapVisual != null && !f.LeapVisual.WasCollected) return f.LeapVisual; // the model drawn while leaping
         return null;
     }
 

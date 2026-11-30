@@ -90,6 +90,8 @@ internal static class SporeCloud
     private static readonly System.Collections.Generic.HashSet<IntPtr> SeenNow = new();
     private static float _nextLook, _sporecapSeenAt = -100f;
 
+    public static Vector3 LastBurstAt { get; private set; }
+
     public static void Tick()
     {
         try
@@ -126,6 +128,7 @@ internal static class SporeCloud
         Fx.Spawn("Sporecap_Burst", Fx.Transparent("ring", Fx.RingTex), at, new Color(Spore.r, Spore.g, Spore.b, 0.95f), 0.35f, 0.4f, d, fadeIn: 0.02f, fadeOut: 0.15f);
         Fx.Spawn("Sporecap_CloudEdge", Fx.Transparent("ring", Fx.RingTex), at, new Color(Spore.r, Spore.g, Spore.b, 0.55f), _life, d, d, fadeIn: 0.3f, fadeOut: 0.6f, pulse: 0.8f);
         Bursts++;
+        LastBurstAt = at;
         ModLog.InfoOnce("spore-burst", $"Sporecap: first spore burst marked at {at}.");
     }
 }
