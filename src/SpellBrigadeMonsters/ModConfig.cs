@@ -15,7 +15,7 @@ internal sealed class MonsterConfig
     public ConfigEntry<float> VisualScale = null!;
 
     public static MonsterConfig Bind(ConfigFile cfg, string section, string donor, float share, int fromWave,
-        float hp, float dmg, float speed, float xp)
+        float hp, float dmg, float speed, float xp, float scale = 1f)
     {
         var m = new MonsterConfig();
         m.Enabled = cfg.Bind(section, "Enabled", true, $"Add the {section} to the waves. Every co-op player needs the mod either way.");
@@ -31,7 +31,7 @@ internal sealed class MonsterConfig
             new ConfigDescription($"Move speed as a multiple of the {donor}'s.", new AcceptableValueRange<float>(0.1f, 4f)));
         m.ExperienceMultiplier = cfg.Bind(section, "ExperienceMultiplier", xp,
             new ConfigDescription($"Experience dropped as a multiple of the {donor}'s (at least one orb).", new AcceptableValueRange<float>(0f, 20f)));
-        m.VisualScale = cfg.Bind(section, "VisualScale", 1f,
+        m.VisualScale = cfg.Bind(section, "VisualScale", scale,
             new ConfigDescription("Size of the model and its hitbox. Restart the game after changing; every co-op player should use the same value.", new AcceptableValueRange<float>(0.3f, 3f)));
         return m;
     }
@@ -47,7 +47,7 @@ internal static class ModConfig
 
     public static void Init(ConfigFile cfg)
     {
-        Shellsnail = MonsterConfig.Bind(cfg, "Shellsnail", "Snipjaw", share: 0.03f, fromWave: 4, hp: 3f, dmg: 1.5f, speed: 0.6f, xp: 2.5f);
+        Shellsnail = MonsterConfig.Bind(cfg, "Shellsnail", "Snipjaw", share: 0.03f, fromWave: 4, hp: 3f, dmg: 1.5f, speed: 0.6f, xp: 2.5f, scale: 0.75f);
         Leapling = MonsterConfig.Bind(cfg, "Leapling", "Crabling", share: 0.02f, fromWave: 2, hp: 0.6f, dmg: 1f, speed: 1.4f, xp: 1f);
         LeaplingPackSize = cfg.Bind("Leapling", "PackSize", 5,
             new ConfigDescription("Leaplings arrive in packs: when the wave picks one, this many spawn together. Host only.", new AcceptableValueRange<int>(1, 12)));
