@@ -61,6 +61,22 @@ internal static class Upright
     [HarmonyPatch(typeof(EnemyNavigationController), nameof(EnemyNavigationController.OnNetworkDespawn))]
     private static void OnDespawn(EnemyNavigationController __instance) => Mobs.Remove(__instance.Pointer);
 
+    /// <summary>The visual of the nearest live modded mob of this kind within max metres (flat distance).</summary>
+    public static Transform? Nearest(string name, Vector3 at, float max)
+    {
+        Transform? best = null;
+        float bestD = max * max;
+        foreach (var kv in Mobs)
+        {
+            var m = kv.Value;
+            if (m.Name != name || m.Root == null || m.Root.WasCollected || m.Visual == null || m.Visual.WasCollected) continue;
+            var d = m.Root.position - at;
+            d.y = 0f;
+            if (d.sqrMagnitude < bestD) { bestD = d.sqrMagnitude; best = m.Visual; }
+        }
+        return best;
+    }
+
     public static void LateTick()
     {
         if (Mobs.Count == 0) return;

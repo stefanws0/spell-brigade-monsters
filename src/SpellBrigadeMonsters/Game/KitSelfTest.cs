@@ -272,7 +272,7 @@ internal static class KitSelfTest
         int wind0 = UrchinSpines.WindUps;
         yield return (Func<bool>)(() => UrchinSpines.WindUps > wind0 || Time.realtimeSinceStartup > until);
         yield return 0.3f;
-        Capture("urchin-wind-up");
+        Capture("urchin-recoil");
         yield return (Func<bool>)(() => UrchinSpines.InFlight() >= 2 || Time.realtimeSinceStartup > until);
         Capture("urchin-spines-in-flight");
         yield return (Func<bool>)(() => UrchinSpines.Fired >= fired0 + ModConfig.UrchinSpines.Value || Time.realtimeSinceStartup > until);
@@ -280,7 +280,7 @@ internal static class KitSelfTest
         int fired = UrchinSpines.Fired - fired0;
         Mark($"urchin: {fired} spines fired, last aim error {UrchinSpines.LastAimError:0.0} deg; models corrected upright {Upright.Corrections}x (worst tilt {Upright.WorstTilt:0} deg)");
         Check(fired >= ModConfig.UrchinSpines.Value, $"Spine Urchins shoot spines ({fired} in 15 s)");
-        Check(UrchinSpines.WindUps > wind0, $"urchins swell up before they shoot ({UrchinSpines.WindUps - wind0} wind-ups)");
+        Check(UrchinSpines.WindUps > wind0, $"urchins puff up as they shoot ({UrchinSpines.WindUps - wind0} recoils)");
         Check(UrchinSpines.LastAimError >= 0f && UrchinSpines.LastAimError < 2f, $"spines fly point first ({UrchinSpines.LastAimError:0.0} deg off)");
     }
 
@@ -360,7 +360,7 @@ internal static class KitSelfTest
             Capture("closeup-snail-trail-fading");
         }
 
-        // Spine Urchin: wind-up and a fan of spines
+        // Spine Urchin: recoil puff and a fan of spines
         ClearEnemies();
         yield return 0.5f;
         SpawnTough(me.position, (Monsters.Urchin, 200f, 7f));
@@ -373,7 +373,7 @@ internal static class KitSelfTest
             int w0 = UrchinSpines.WindUps;
             yield return (Func<bool>)(() => UrchinSpines.WindUps > w0 || Time.realtimeSinceStartup > until);
             yield return 0.3f;
-            Capture("closeup-urchin-wind-up");
+            Capture("closeup-urchin-recoil");
             int f0 = UrchinSpines.Fired;
             yield return (Func<bool>)(() => UrchinSpines.Fired > f0 || Time.realtimeSinceStartup > until);
             yield return 0.25f;

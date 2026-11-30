@@ -71,48 +71,24 @@ internal static class UrchinSpines
         ModLog.Info($"Urchin: spine projectile ready (material shader {mr.sharedMaterial?.shader?.name ?? "none"}).");
     }
 
-    public const float WindUp = 0.4f;
+    // No wind-up hook on NullProjectileShooterAnimationPlayer: its StartTelegraph / GetShootTelegraphDuration are
+    // tiny native methods the IL2CPP build shares with unrelated code (identical-code folding), so a patch there runs
+    // for other classes too and crashed the game at load (round 10). Instead each volley gets a recoil puff, driven
+    // from the spine projectile's own setup below.
+    private static readonly System.Collections.Generic.Dictionary<IntPtr, float> LastPuff = new();
 
-    private static Transform? UrchinVisual(Component c)
+    private static void Recoil(Vector3 at)
     {
-        var enemy = c.GetComponentInParent<Enemy>();
-        if (enemy == null || (int)enemy.enemyType != Monsters.Urchin.EnemyType || enemy.visualsRoot == null) return null;
-        return enemy.visualsRoot.Find(Monsters.Urchin.Name + "_Visual");
-    }
-
-    /// <summary>The Spitter shoots without a wind-up; the urchin gets one: 0.4 s in which it swells up, bristling.</summary>
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(NullProjectileShooterAnimationPlayer), nameof(NullProjectileShooterAnimationPlayer.GetShootTelegraphDuration))]
-    private static void TelegraphTime(NullProjectileShooterAnimationPlayer __instance, ref float __result)
-    {
-        try
-        {
-            if (UrchinVisual(__instance) != null) __result = Math.Max(__result, WindUp);
-        }
-        catch (Exception ex)
-        {
-            ModLog.ErrorThrottled("spine-telegraph", ex, Time.realtimeSinceStartup);
-        }
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(NullProjectileShooterAnimationPlayer), nameof(NullProjectileShooterAnimationPlayer.StartTelegraph))]
-    private static void Swell(NullProjectileShooterAnimationPlayer __instance)
-    {
-        try
-        {
-            var vis = UrchinVisual(__instance);
-            if (vis == null) return;
-            float k = ModConfig.Urchin.VisualScale.Value;
-            // grows for the whole wind-up, snaps back as the spines leave (a recoil)
-            Fx.Pulse(vis, new Vector3(k, k, k), 0.2f, WindUp + 0.3f, WindUp / (WindUp + 0.3f));
-            WindUps++;
-            ModLog.InfoOnce("urchin-windup", "Urchin: first wind-up before a shot.");
-        }
-        catch (Exception ex)
-        {
-            ModLog.ErrorThrottled("spine-swell", ex, Time.realtimeSinceStartup);
-        }
+        var vis = Upright.Nearest(Monsters.Urchin.Name, at, 2.5f);
+        if (vis == null) return;
+        float now = Time.time;
+        if (LastPuff.TryGetValue(vis.Pointer, out var t) && now - t < 0.35f) return; // once per volley
+        LastPuff[vis.Pointer] = now;
+        if (LastPuff.Count > 256) LastPuff.Clear();
+        float k = ModConfig.Urchin.VisualScale.Value;
+        Fx.Pulse(vis, new Vector3(k, k, k), 0.18f, 0.32f, 0.12f); // quick bristle-puff as the spines leave
+        WindUps++;
+        ModLog.InfoOnce("urchin-windup", "Urchin: first recoil puff on a volley.");
     }
 
     public static int WindUps { get; private set; }
@@ -134,6 +110,7 @@ internal static class UrchinSpines
             if (trail != null) trail.Clear(); // a reused projectile must not streak from where it was
             Fired++;
             LastAimError = Vector3.Angle(vis.forward, d);
+            Recoil(__instance.transform.position);
         }
         catch (Exception ex)
         {
