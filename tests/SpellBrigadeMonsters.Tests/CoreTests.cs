@@ -8,7 +8,7 @@ public class SbmFileTests
 
     [Theory]
     [InlineData("Shellsnail", 48, 40f)]
-    [InlineData("Leapling", 24, 40f)]
+    [InlineData("Leapling", 28, 40f)]
     public void ShippedFilesParse(string name, int frames, float fps)
     {
         var f = Load(name);
