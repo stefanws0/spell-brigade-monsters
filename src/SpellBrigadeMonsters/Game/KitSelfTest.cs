@@ -177,7 +177,7 @@ internal static class KitSelfTest
 
     private static IEnumerator Leap()
     {
-        // two rounds: the first teaches the mod how far the game's knockback carries a Leapling, the second is judged
+        // two rounds: a warm-up leap, then the judged one
         for (int round = 1; round <= 2; round++)
         {
             int begun = FrogMotion.LeapsBegun, checks = HopDriver.Checks;

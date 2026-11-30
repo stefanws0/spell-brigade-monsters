@@ -137,7 +137,7 @@ internal static class HopDriver
         double u = (t - h.Start) / HopMotion.LeapSeconds;
         var nav = h.Nav;
         if (u < 0) return; // walking on until the clip starts
-        if (u < HopMotion.Leap.AirStart)
+        if (u < HopMotion.Leap.PushStart)
         {
             if (!h.Locked)
             {
@@ -148,27 +148,39 @@ internal static class HopDriver
             return;
         }
 
+        float airEnd = HopMotion.Leap.SlideEnd;
         if (!h.Landed)
         {
-            // take-off: the game's own knockback carries the Leapling (locking movement and moving its pathfinding
-            // agent the way the game does; Warp, transform writes and Move while locked did not stick, rounds 2-6)
+            // push-off (the arc's ground share is 0 here). Leaplings (Crabling clones) have no knockback controller (self-test round 7), and Warp,
+            // transform writes and Move while LOCKED do not stick (rounds 2-6, the agent is off the NavMesh while
+            // locked). So movement is unlocked again and the navigator is steered with Move every frame, closed loop:
+            // each frame asks for the gap between where the arc says it should be and where it is, which also
+            // cancels the agent's own walking.
             h.Landed = true;
             Unlock(h);
             h.From = nav.GetNavigatorPosition();
             var d = h.Target - h.From;
             d.y = 0f;
             h.Wanted = d.magnitude;
-            var knock = nav.GetComponent<KnockbackController>();
-            if (knock == null)
+            h.Tries = 0;
+            if (h.Number <= 2 || KitSelfTest.Active) Diagnose(h, "take-off");
+        }
+
+        if (u < airEnd + 0.03)
+        {
+            // where the arc puts it now: the model's own share of the way (same curve FrogMotion draws)
+            float share = HopMotion.Leap.Progress((float)Math.Min(u, airEnd));
+            var want = Vector3.Lerp(h.From, h.Target, share);
+            var at = nav.GetNavigatorPosition();
+            var gap = want - at;
+            gap.y = 0f;
+            if (gap.sqrMagnitude > 0.0004f)
             {
-                ModLog.WarnOnce("leap-knock", "Leapling has no knockback controller: it leaps on the screen but its hitbox walks.");
-                h.Wanted = 0f;
+                nav.Move(Vector3.ClampMagnitude(gap, 2.5f));
+                h.Tries++;
             }
-            else if (h.Wanted > 0.1f)
-            {
-                float seconds = (HopMotion.Leap.SlideEnd - HopMotion.Leap.AirStart) * HopMotion.LeapSeconds;
-                knock.DoKnockback(d.normalized, h.Wanted / seconds * _forceGain, seconds);
-            }
+
+            return;
         }
 
         if (u < 0.92) return;
@@ -179,17 +191,13 @@ internal static class HopDriver
         var miss = nav.GetNavigatorPosition() - h.Target;
         got.y = miss.y = 0f;
         float along = h.Wanted > 0.1f ? Vector3.Dot(got, (h.Target - h.From).normalized) : 0f;
-        float oldGain = _forceGain;
         LastAgentMiss = miss.magnitude;
-        // learn how far a knockback of a given force goes (unknown units), for the next leaps
-        if (h.Wanted > 1f && along > 0.2f) _forceGain = Mathf.Clamp(_forceGain * Mathf.Lerp(1f, h.Wanted / along, 0.7f), 0.05f, 50f);
         if (h.Number <= 3 || KitSelfTest.Active || _gainLogs++ < 6)
-            ModLog.Info($"Leap {h.Number}: knockback carried it {along:0.00} of {h.Wanted:0.00} m (force gain {oldGain:0.###} -> {_forceGain:0.###}), " +
+            ModLog.Info($"Leap {h.Number}: {h.Tries} Move calls carried it {along:0.00} of {h.Wanted:0.00} m, " +
                         $"agent {miss.magnitude:0.00} m from the landing spot.");
         h.CheckAt = now + 0.5f;
     }
 
-    private static float _forceGain = 1f;
     private static int _gainLogs;
 
     private static void Diagnose(Hopper h, string when)
