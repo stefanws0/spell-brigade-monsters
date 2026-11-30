@@ -128,6 +128,8 @@ internal static class HopDriver
         LeapNet.Broadcast(order);
         h.Leaping = true;
         h.Locked = h.Landed = false;
+        h.Tries = 0;
+        h.How = "";
         h.Start = clip;
         h.Target = target;
         h.Number = ++_leaps;
@@ -140,52 +142,50 @@ internal static class HopDriver
     {
         double u = (t - h.Start) / HopMotion.LeapSeconds;
         if (u < HopMotion.LeapLand) return;
-        if (!h.Landed)
-        {
-            // self-test round 2: a warp while locked did not stick (the agent was back near the take-off spot), so
-            // unlock first, then put the agent down and tell the game it was an immediate move
-            h.Landed = true;
-            Unlock(h);
-            h.Tries = 0;
-        }
-
-        var miss = h.Nav.GetNavigatorPosition() - h.Target;
+        var nav = h.Nav;
+        var miss = nav.GetNavigatorPosition() - h.Target;
         miss.y = 0f;
-        if (miss.magnitude > 0.5f && h.Tries < 10)
+        // put down while still locked, the way the game's own knockback moves a mob (Lock, Move, Unlock); self-test
+        // rounds 2 and 3 showed a NavMeshAgent.Warp does not stick (the agent stayed near the take-off spot)
+        if (miss.magnitude > 0.5f && h.Tries < 8)
         {
+            if (h.Tries == 0 && (h.Number <= 3 || KitSelfTest.Active)) Diagnose(h, "before");
+            h.How = PutDown(h, h.Tries);
             h.Tries++;
-            h.How = PutDown(h);
             return;
         }
 
-        if (u < 0.9 && h.Tries < 10) return; // keep watching it until the landing settles
+        if (u < 0.9 && miss.magnitude > 0.5f) return;
+        if (u < 0.9) return; // stay locked through the landing slide
         h.Leaping = false;
+        Unlock(h);
         h.NextLeapAt = now + NextCooldown();
         if (h.Number <= 3 || KitSelfTest.Active)
+        {
             ModLog.Info($"Leap {h.Number}: put down with {h.How} in {h.Tries} tries, agent {miss.magnitude:0.00} m from the landing spot.");
+            if (miss.magnitude > 0.5f) Diagnose(h, "after");
+        }
+
         h.CheckAt = now + 0.5f;
     }
 
     /// <summary>Moves the navigator (the host's pathfinding agent the Leapling follows) onto the landing spot.</summary>
-    private static string PutDown(Hopper h)
+    private static string PutDown(Hopper h, int attempt)
     {
         var nav = h.Nav;
-        var go = nav.GetNavigator()?.GetGameObject();
-        var agent = go != null ? go.GetComponent<NavMeshAgent>() : null;
         string how;
-        if (agent != null && agent.enabled && agent.isOnNavMesh)
+        if (attempt < 4)
         {
-            how = agent.Warp(h.Target) ? "Warp" : "Warp(refused)";
-        }
-        else if (go != null)
-        {
-            go.transform.position = h.Target;
-            how = agent == null ? "transform(no agent)" : "transform(agent off)";
+            nav.Move(h.Target - nav.GetNavigatorPosition()); // what knockback uses
+            how = "EnemyNavigationController.Move";
         }
         else
         {
-            nav.Move(h.Target - nav.GetNavigatorPosition());
-            how = "Move";
+            var go = nav.GetNavigator()?.GetGameObject();
+            var agent = go != null ? go.GetComponent<NavMeshAgent>() : null;
+            if (agent != null && agent.enabled && agent.isOnNavMesh) how = agent.Warp(h.Target) ? "Warp" : "Warp(refused)";
+            else how = "none (no active agent)";
+            if (go != null) go.transform.position = h.Target;
         }
 
         try
@@ -198,6 +198,24 @@ internal static class HopDriver
         }
 
         return how;
+    }
+
+    private static void Diagnose(Hopper h, string when)
+    {
+        try
+        {
+            var nav = h.Nav;
+            var go = nav.GetNavigator()?.GetGameObject();
+            var agent = go != null ? go.GetComponent<NavMeshAgent>() : null;
+            ModLog.Info($"Leap {h.Number} {when}: target {h.Target}, GetNavigatorPosition {nav.GetNavigatorPosition()}, root {nav.transform.position}, " +
+                        $"navigator object {(go != null ? go.name + " at " + go.transform.position : "none")}, " +
+                        $"agent {(agent == null ? "none" : $"enabled {agent.enabled}, on mesh {agent.isOnNavMesh}, stopped {(agent.isOnNavMesh && agent.isStopped)}, updatePosition {agent.updatePosition}, nextPosition {agent.nextPosition}")}, " +
+                        $"locked {nav.IsMovementLocked()}.");
+        }
+        catch (Exception ex)
+        {
+            ModLog.Warn($"Leap diagnose failed: {ex.Message}");
+        }
     }
 
     private static void Unlock(Hopper h)

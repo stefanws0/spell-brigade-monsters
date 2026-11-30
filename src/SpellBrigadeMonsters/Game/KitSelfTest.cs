@@ -109,50 +109,70 @@ internal static class KitSelfTest
         Check(SnailTrail.Trails >= 1, $"Shellsnail has its trail ({SnailTrail.Trails})");
     }
 
+    private sealed class Track
+    {
+        public Vector3 LastModel, LastRoot;
+        public int Frames, Still;
+        public float RootTravel, MaxGap;
+    }
+
     private static IEnumerator Hop()
     {
-        // 2.8 s = four hop loops: the model should sit still part of the time and never trail far behind its hitbox
-        int frames = 0, still = 0;
-        float maxGap = 0f, rootTravel = 0f;
-        Vector3 lastModel = default, lastRoot = default;
-        bool have = false, shot = false;
+        // 2.8 s = four hop loops; every frog is followed and the one that travelled furthest is judged (others may be
+        // stuck in the crowd around the player): its model should sit still part of the time and stay near its hitbox
+        var tracks = new System.Collections.Generic.Dictionary<IntPtr, Track>();
+        var now = new System.Collections.Generic.List<(IntPtr key, Vector3 model, Vector3 root)>();
+        bool shot = false;
+        int frame = 0;
         float end = Time.realtimeSinceStartup + 2.8f;
         while (Time.realtimeSinceStartup < end)
         {
-            if (FrogMotion.First(out var model, out var root))
+            FrogMotion.All(now);
+            foreach (var (key, model, root) in now)
             {
-                if (have && Time.deltaTime > 0f)
-                {
-                    var dm = model - lastModel;
-                    var dr = root - lastRoot;
-                    dm.y = dr.y = 0f;
-                    frames++;
-                    if (dm.magnitude / Time.deltaTime < 0.05f) still++;
-                    rootTravel += dr.magnitude;
-                }
-
                 var gap = model - root;
                 gap.y = 0f;
-                maxGap = Mathf.Max(maxGap, gap.magnitude);
-                lastModel = model;
-                lastRoot = root;
-                have = true;
-                float u = HopMotion.Phase(ShaderClock.Now, HopMotion.Framerate, HopMotion.HopFrames);
-                if (!shot && frames > 40 && u > 0.45f && u < 0.6f)
+                if (tracks.TryGetValue(key, out var tr) && Time.deltaTime > 0f)
                 {
-                    Capture("leaplings-mid-hop");
-                    shot = true;
+                    var dm = model - tr.LastModel;
+                    var dr = root - tr.LastRoot;
+                    dm.y = dr.y = 0f;
+                    tr.Frames++;
+                    if (dm.magnitude / Time.deltaTime < 0.05f) tr.Still++;
+                    tr.RootTravel += dr.magnitude;
                 }
+                else if (tr == null) tracks[key] = tr = new Track();
+
+                tr.MaxGap = Mathf.Max(tr.MaxGap, gap.magnitude);
+                tr.LastModel = model;
+                tr.LastRoot = root;
+            }
+
+            float u = HopMotion.Phase(ShaderClock.Now, HopMotion.Framerate, HopMotion.HopFrames);
+            if (!shot && ++frame > 40 && u > 0.45f && u < 0.6f)
+            {
+                Capture("leaplings-mid-hop");
+                shot = true;
             }
 
             yield return null;
         }
 
-        float share = frames > 0 ? (float)still / frames : 0f;
-        Mark($"hop: {frames} frames, model still {share:P0} of the time, root moved {rootTravel:0.00} m, model at most {maxGap:0.00} m from it");
-        Check(rootTravel > 0.8f, $"the Leapling moved ({rootTravel:0.00} m in 2.8 s)");
-        Check(share > 0.15f && share < 0.65f, $"model sits still between hops ({share:P0} of frames still; expect about 40 %)");
-        Check(maxGap < 1.6f, $"model stays near its hitbox ({maxGap:0.00} m max)");
+        Track? best = null;
+        float worstGap = 0f;
+        foreach (var tr in tracks.Values)
+        {
+            worstGap = Mathf.Max(worstGap, tr.MaxGap);
+            if (best == null || tr.RootTravel > best.RootTravel) best = tr;
+        }
+
+        if (best == null) throw new InvalidOperationException("no Leapling to follow");
+        float share = best.Frames > 0 ? (float)best.Still / best.Frames : 0f;
+        Mark($"hop: {tracks.Count} Leaplings followed; furthest moved {best.RootTravel:0.00} m in {best.Frames} frames, its model still {share:P0} of the time; " +
+             $"any model at most {worstGap:0.00} m from its hitbox");
+        Check(best.RootTravel > 0.8f, $"a Leapling moved ({best.RootTravel:0.00} m in 2.8 s)");
+        Check(share > 0.15f && share < 0.65f, $"its model sits still between hops ({share:P0} of frames still; expect about 40 %)");
+        Check(worstGap < 1.6f, $"models stay near their hitboxes ({worstGap:0.00} m max)");
     }
 
     private static IEnumerator Leap()

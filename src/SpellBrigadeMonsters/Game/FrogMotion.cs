@@ -285,6 +285,17 @@ internal static class FrogMotion
         return false;
     }
 
+    /// <summary>Every live frog's model and root positions.</summary>
+    public static void All(List<(IntPtr key, Vector3 model, Vector3 root)> into)
+    {
+        into.Clear();
+        foreach (var kv in Frogs)
+        {
+            var f = kv.Value;
+            if (f.Visual != null && !f.Visual.WasCollected && f.Root != null && !f.Root.WasCollected) into.Add((kv.Key, f.Visual.position, f.Root.position));
+        }
+    }
+
     /// <summary>The first live frog's model and root positions.</summary>
     public static bool First(out Vector3 model, out Vector3 root)
     {
