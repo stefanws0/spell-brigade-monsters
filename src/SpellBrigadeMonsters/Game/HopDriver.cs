@@ -26,7 +26,8 @@ internal static class HopDriver
         public int Number;
         public float CheckAt = -1f;
         public int Tries;
-        public Vector3 From;
+        public Vector3 From, LastAt, Asked;
+        public float Gain = 1f;
     }
 
     private static readonly Dictionary<IntPtr, Hopper> Hoppers = new();
@@ -130,6 +131,7 @@ internal static class HopDriver
         h.Locked = h.Landed = false;
         h.Tries = 0;
         h.From = nav.GetNavigatorPosition();
+        h.Asked = Vector3.zero;
         h.Start = clip;
         h.Target = target;
         h.Number = ++_leaps;
@@ -140,46 +142,50 @@ internal static class HopDriver
 
     private static void Continue(Hopper h, double t, float now)
     {
+        if (Time.deltaTime <= 0f || Time.timeScale <= 0f) return; // paused (level-up shop): nothing moves
         double u = (t - h.Start) / HopMotion.LeapSeconds;
         var nav = h.Nav;
+        var at = nav.GetNavigatorPosition();
+        if (h.Asked.sqrMagnitude > 1e-6f)
+        {
+            // how much of last frame's Move actually happened: Move only covers part of a long step (self-test
+            // rounds 4-5), so the request is scaled up by what it achieves, learnt as it goes
+            var got = at - h.LastAt;
+            got.y = 0f;
+            float ratio = Vector3.Dot(got, h.Asked.normalized) / h.Asked.magnitude;
+            if (ratio > 0.05f && ratio < 1.5f) h.Gain = Mathf.Clamp(Mathf.Lerp(h.Gain, h.Gain / ratio, 0.5f), 1f, 8f);
+            h.Asked = Vector3.zero;
+        }
+
+        var miss = at - h.Target;
+        miss.y = 0f;
         if (u >= HopMotion.Leap.PushStart)
         {
-            // carry the navigator along the leap with the controller's Move, in steps, the way knockback moves a
-            // mob while its movement is locked (self-test rounds 2-4: Warp and setting the transform do not stick;
-            // Move does, but only part of a long move per call)
+            // carry the navigator along the leap with the controller's Move, the way knockback moves a mob while
+            // its movement is locked (Warp and transform writes do not stick)
             var want = Vector3.Lerp(h.From, h.Target, HopMotion.Leap.Progress((float)u));
-            for (int i = 0; i < 6; i++)
+            var d = want - at;
+            d.y = 0f;
+            if (d.magnitude > 0.03f)
             {
-                var at = nav.GetNavigatorPosition();
-                var d = want - at;
-                d.y = 0f;
-                if (d.magnitude < 0.05f) break;
-                nav.Move(Vector3.ClampMagnitude(d, 1f));
+                var ask = Vector3.ClampMagnitude(d * h.Gain, Mathf.Max(1.5f, d.magnitude));
+                ask = Vector3.ClampMagnitude(ask, 3f);
+                nav.Move(ask);
+                h.Asked = ask;
+                h.LastAt = at;
                 h.Tries++;
-                var moved = nav.GetNavigatorPosition() - at;
-                moved.y = 0f;
-                if (moved.magnitude < 0.001f) break; // blocked this frame
             }
         }
 
-        if (u < 0.9) return; // locked through the landing slide
-        var miss = nav.GetNavigatorPosition() - h.Target;
-        miss.y = 0f;
+        // locked through the landing slide, and a little longer if the agent is still on its way
+        if (u < 0.9 || (miss.magnitude > 0.4f && u < 1.3)) return;
         h.Leaping = false;
         Unlock(h);
-        try
-        {
-            nav.AddMovementSnapshotsForImmediateMovement();
-        }
-        catch (Exception ex)
-        {
-            ModLog.ErrorThrottled("leap-snap", ex, Time.realtimeSinceStartup);
-        }
-
         h.NextLeapAt = now + NextCooldown();
         if (h.Number <= 3 || KitSelfTest.Active)
         {
-            ModLog.Info($"Leap {h.Number}: carried with {h.Tries} Move calls, agent {miss.magnitude:0.00} m from the landing spot.");
+            ModLog.Info($"Leap {h.Number}: carried with {h.Tries} Move calls (gain {h.Gain:0.0}), agent {miss.magnitude:0.00} m from the landing spot " +
+                        $"at {u * HopMotion.LeapSeconds:0.00} s.");
             if (miss.magnitude > 0.5f) Diagnose(h, "after");
         }
 
