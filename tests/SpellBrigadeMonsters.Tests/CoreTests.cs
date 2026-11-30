@@ -22,7 +22,7 @@ public class SbmFileTests
 
     [Theory]
     [InlineData("Shellsnail", 2.0f, 2.4f)]   // 1.3 x Snipjaw (1.63 m)
-    [InlineData("Leapling", 0.6f, 0.95f)]    // Crabling-sized (0.67 m), plus the hop
+    [InlineData("Leapling", 0.6f, 1.15f)]    // Crabling-sized (0.67 m), plus the hop
     public void Heights(string name, float min, float max) => Assert.InRange(Load(name).Height, min, max);
 
     [Theory]

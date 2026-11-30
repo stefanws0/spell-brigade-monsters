@@ -33,7 +33,7 @@ LOOP_SECONDS = FRAMES / FRAMERATE
 T_LIFT = 0.20          # front feet leave
 T_OFF = 0.30           # hind feet leave (end of take-off)
 T_LAND = 0.76          # hands touch
-APEX = 0.19
+APEX = 0.32
 CROUCH_Y = -0.06
 
 
@@ -111,7 +111,7 @@ HOP = Clip(name='Leapling', frames=FRAMES, body_y=body_y, z=BODY_Z, pitch=BODY_P
 # Starts and ends in exactly the hop's u = 0 crouch, so the mod can swap clips at a hop-loop boundary.
 L_FRAMES = 56                     # 1.4 s = two hop loops
 L_LIFT, L_OFF, L_LAND = 0.40, 0.47, 0.82
-L_APEX = 1.1                      # clears a Snipjaw's back
+L_APEX = 1.6                      # well over a Crabling, reads as a big jump from the top-down camera
 Y0 = float(body_y(np.array([0.0]))[0])
 HOP_BACK_SLIDE0 = float(back_slide(0.0))
 HOP_FRONT_SLIDE0 = float(slide(0.0, T_LAND, T_LIFT))

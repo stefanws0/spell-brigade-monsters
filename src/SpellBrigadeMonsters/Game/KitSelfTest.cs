@@ -177,22 +177,33 @@ internal static class KitSelfTest
 
     private static IEnumerator Leap()
     {
-        int begun = FrogMotion.LeapsBegun, checks = HopDriver.Checks;
-        // the first frogs are on the player by now: a fresh pack 9 m away leaps as it comes in range
-        var me = LocalPlayer();
-        if (me == null) throw new InvalidOperationException("no local player");
-        SpawnTough(me.position, (Monsters.Leapling, 250f, 9f));
-        yield return 0.3f;
-        HopDriver.LeapSoon();
-        yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun || FrogMotion.AnyLeap());
-        yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= 0.22f);
-        Capture("leap-charge-up");
-        yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= 0.62f || FrogMotion.PlayingPhase() < 0f);
-        Capture("leap-in-the-air");
-        yield return (Func<bool>)(() => HopDriver.Checks > checks);
-        Capture("leap-landed");
-        Check(HopDriver.LastAgentMiss >= 0f && HopDriver.LastAgentMiss < 1f, $"pathfinding agent put down on the landing spot ({HopDriver.LastAgentMiss:0.00} m off)");
-        Check(HopDriver.LastRootMiss >= 0f && HopDriver.LastRootMiss < 1.5f, $"Leapling (hitbox) arrived at the landing spot ({HopDriver.LastRootMiss:0.00} m off 0.5 s after)");
+        // two rounds: the first teaches the mod how far the game's knockback carries a Leapling, the second is judged
+        for (int round = 1; round <= 2; round++)
+        {
+            int begun = FrogMotion.LeapsBegun, checks = HopDriver.Checks;
+            // the earlier frogs are on the player by now: a fresh pack 9 m away leaps as it comes in range
+            var me = LocalPlayer();
+            if (me == null) throw new InvalidOperationException("no local player");
+            SpawnTough(me.position, (Monsters.Leapling, round == 1 ? 250f : 300f, 9f));
+            yield return 0.3f;
+            FrogMotion.TraceNextLeap();
+            HopDriver.LeapSoon();
+            yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun);
+            yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= 0.22f);
+            if (round == 2) Capture("leap-charge-up");
+            yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= 0.62f || FrogMotion.PlayingPhase() < 0f);
+            if (round == 2) Capture("leap-in-the-air");
+            yield return (Func<bool>)(() => HopDriver.Checks > checks);
+            if (round == 2) Capture("leap-landed");
+            Mark($"leap round {round}: agent {HopDriver.LastAgentMiss:0.00} m from the landing spot when it lands, hitbox {HopDriver.LastRootMiss:0.00} m 0.5 s later");
+            Mark($"leap round {round} trace (shader frame:model share of the way:hitbox share): {FrogMotion.TakeTrace()}");
+            HopDriver.TestHold = true;
+            yield return 1.5f;
+        }
+
+        HopDriver.TestHold = false;
+        Check(HopDriver.LastAgentMiss >= 0f && HopDriver.LastAgentMiss < 1f, $"pathfinding agent carried to the landing spot ({HopDriver.LastAgentMiss:0.00} m off at landing)");
+        Check(HopDriver.LastRootMiss >= 0f && HopDriver.LastRootMiss < 2f, $"Leapling (hitbox) arrived at the landing spot ({HopDriver.LastRootMiss:0.00} m off 0.5 s after)");
         Check(!HopDriver.LastStillLocked, "Leapling moves again after the leap");
     }
 

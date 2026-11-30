@@ -26,13 +26,12 @@ internal static class HopDriver
         public int Number;
         public float CheckAt = -1f;
         public int Tries;
-        public Vector3 From, LastAt, Asked;
-        public float Gain = 1f;
+        public Vector3 From;
+        public float Wanted;
     }
 
     private static readonly Dictionary<IntPtr, Hopper> Hoppers = new();
     private static readonly List<IntPtr> Dead = new();
-    private static double _lastClip = -1;
     private static int _leaps;
 
     [HarmonyPostfix]
@@ -66,9 +65,6 @@ internal static class HopDriver
         if (Hoppers.Count == 0) return;
         double t = ShaderClock.Now;
         float now = Time.time;
-        double clip = HopMotion.LastClipStart(t, HopMotion.LeapSeconds);
-        bool clipStart = clip != _lastClip && t - clip < 0.1;
-        _lastClip = clip;
         bool leapOn = ModConfig.LeapEnabled.Value;
         foreach (var kv in Hoppers)
         {
@@ -82,7 +78,7 @@ internal static class HopDriver
             try
             {
                 if (h.Leaping) Continue(h, t, now);
-                else if (leapOn && !TestHold && clipStart && now >= h.NextLeapAt) TryLeap(h, clip, now);
+                else if (leapOn && !TestHold && now >= h.NextLeapAt && Time.timeScale > 0f) TryLeap(h, now);
                 if (h.CheckAt > 0f && now >= h.CheckAt) Check(h);
             }
             catch (Exception ex)
@@ -98,7 +94,7 @@ internal static class HopDriver
         Dead.Clear();
     }
 
-    private static void TryLeap(Hopper h, double clip, float now)
+    private static void TryLeap(Hopper h, float now)
     {
         var nav = h.Nav;
         if (nav.IsMovementLocked() || nav.GetSpeedMultiplier() < 0.99f) return; // frozen, slowed or busy: not now
@@ -125,18 +121,13 @@ internal static class HopDriver
         }
 
         var order = new LeapOrder(nav.NetworkObjectId, target.x, target.y, target.z);
-        if (!FrogMotion.Order(order, local: true)) return;
+        if (!FrogMotion.Order(order, local: true, out var start)) return;
         LeapNet.Broadcast(order);
         h.Leaping = true;
         h.Locked = h.Landed = false;
-        h.Tries = 0;
-        h.From = nav.GetNavigatorPosition();
-        h.Asked = Vector3.zero;
-        h.Start = clip;
+        h.Start = start; // this frog's next leap clip start (its animation offset), at most 1.4 s away
         h.Target = target;
         h.Number = ++_leaps;
-        nav.LockMovement();
-        h.Locked = true;
         if (h.Number <= 3) ModLog.Info($"Leap {h.Number}: a Leapling charges up to leap {length:0.0} m at a player {d:0.0} m away.");
     }
 
@@ -145,52 +136,61 @@ internal static class HopDriver
         if (Time.deltaTime <= 0f || Time.timeScale <= 0f) return; // paused (level-up shop): nothing moves
         double u = (t - h.Start) / HopMotion.LeapSeconds;
         var nav = h.Nav;
-        var at = nav.GetNavigatorPosition();
-        if (h.Asked.sqrMagnitude > 1e-6f)
+        if (u < 0) return; // walking on until the clip starts
+        if (u < HopMotion.Leap.AirStart)
         {
-            // how much of last frame's Move actually happened: Move only covers part of a long step (self-test
-            // rounds 4-5), so the request is scaled up by what it achieves, learnt as it goes
-            var got = at - h.LastAt;
-            got.y = 0f;
-            float ratio = Vector3.Dot(got, h.Asked.normalized) / h.Asked.magnitude;
-            if (ratio > 0.05f && ratio < 1.5f) h.Gain = Mathf.Clamp(Mathf.Lerp(h.Gain, h.Gain / ratio, 0.5f), 1f, 8f);
-            h.Asked = Vector3.zero;
+            if (!h.Locked)
+            {
+                nav.LockMovement(); // sits still for the crouch and wiggle
+                h.Locked = true;
+            }
+
+            return;
         }
 
-        var miss = at - h.Target;
-        miss.y = 0f;
-        if (u >= HopMotion.Leap.PushStart)
+        if (!h.Landed)
         {
-            // carry the navigator along the leap with the controller's Move, the way knockback moves a mob while
-            // its movement is locked (Warp and transform writes do not stick)
-            var want = Vector3.Lerp(h.From, h.Target, HopMotion.Leap.Progress((float)u));
-            var d = want - at;
+            // take-off: the game's own knockback carries the Leapling (locking movement and moving its pathfinding
+            // agent the way the game does; Warp, transform writes and Move while locked did not stick, rounds 2-6)
+            h.Landed = true;
+            Unlock(h);
+            h.From = nav.GetNavigatorPosition();
+            var d = h.Target - h.From;
             d.y = 0f;
-            if (d.magnitude > 0.03f)
+            h.Wanted = d.magnitude;
+            var knock = nav.GetComponent<KnockbackController>();
+            if (knock == null)
             {
-                var ask = Vector3.ClampMagnitude(d * h.Gain, Mathf.Max(1.5f, d.magnitude));
-                ask = Vector3.ClampMagnitude(ask, 3f);
-                nav.Move(ask);
-                h.Asked = ask;
-                h.LastAt = at;
-                h.Tries++;
+                ModLog.WarnOnce("leap-knock", "Leapling has no knockback controller: it leaps on the screen but its hitbox walks.");
+                h.Wanted = 0f;
+            }
+            else if (h.Wanted > 0.1f)
+            {
+                float seconds = (HopMotion.Leap.SlideEnd - HopMotion.Leap.AirStart) * HopMotion.LeapSeconds;
+                knock.DoKnockback(d.normalized, h.Wanted / seconds * _forceGain, seconds);
             }
         }
 
-        // locked through the landing slide, and a little longer if the agent is still on its way
-        if (u < 0.9 || (miss.magnitude > 0.4f && u < 1.3)) return;
+        if (u < 0.92) return;
         h.Leaping = false;
         Unlock(h);
         h.NextLeapAt = now + NextCooldown();
-        if (h.Number <= 3 || KitSelfTest.Active)
-        {
-            ModLog.Info($"Leap {h.Number}: carried with {h.Tries} Move calls (gain {h.Gain:0.0}), agent {miss.magnitude:0.00} m from the landing spot " +
-                        $"at {u * HopMotion.LeapSeconds:0.00} s.");
-            if (miss.magnitude > 0.5f) Diagnose(h, "after");
-        }
-
+        var got = nav.GetNavigatorPosition() - h.From;
+        var miss = nav.GetNavigatorPosition() - h.Target;
+        got.y = miss.y = 0f;
+        float along = h.Wanted > 0.1f ? Vector3.Dot(got, (h.Target - h.From).normalized) : 0f;
+        float oldGain = _forceGain;
+        LastAgentMiss = miss.magnitude;
+        // learn how far a knockback of a given force goes (unknown units), for the next leaps
+        if (h.Wanted > 1f && along > 0.2f) _forceGain = Mathf.Clamp(_forceGain * Mathf.Lerp(1f, h.Wanted / along, 0.7f), 0.05f, 50f);
+        if (h.Number <= 3 || KitSelfTest.Active || _gainLogs++ < 6)
+            ModLog.Info($"Leap {h.Number}: knockback carried it {along:0.00} of {h.Wanted:0.00} m (force gain {oldGain:0.###} -> {_forceGain:0.###}), " +
+                        $"agent {miss.magnitude:0.00} m from the landing spot.");
         h.CheckAt = now + 0.5f;
     }
+
+    private static float _forceGain = 1f;
+    private static int _gainLogs;
 
     private static void Diagnose(Hopper h, string when)
     {
@@ -233,7 +233,6 @@ internal static class HopDriver
         var b = nav.transform.position - h.Target;
         a.y = b.y = 0f;
         Checks++;
-        LastAgentMiss = a.magnitude;
         LastRootMiss = b.magnitude;
         LastStillLocked = nav.IsMovementLocked();
         ModLog.Info($"Leap {h.Number} check: 0.5 s after landing the pathfinding agent is {a.magnitude:0.00} m and the Leapling {b.magnitude:0.00} m " +
