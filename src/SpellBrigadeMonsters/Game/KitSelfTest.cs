@@ -409,8 +409,10 @@ internal static class KitSelfTest
             Follow(snail, CloseDistance);
             yield return 2.5f;
             FramedCapture("closeup-snail-walking", At(snail));
+            yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
             yield return 2f;
             FramedCapture("closeup-snail-trail-fading", At(snail));
+            yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
         else Check(false, "showcase: the new Shellsnail was found");
 
@@ -430,8 +432,10 @@ internal static class KitSelfTest
             yield return (Func<bool>)(() => UrchinSpines.WindUps > w0 || Time.realtimeSinceStartup > until);
             yield return 0.05f;
             FramedCapture("closeup-urchin-recoil", At(urchin));
+            yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
             yield return 0.2f;
             FramedCapture("closeup-urchin-spines", At(urchin));
+            yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
         else Check(false, "showcase: the new Spine Urchin was found");
 
@@ -452,6 +456,7 @@ internal static class KitSelfTest
         {
             yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f || Time.realtimeSinceStartup > leapUntil);
             FramedCapture(label, At(leaper));
+            yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
 
         HopDriver.TestHold = true;
@@ -469,6 +474,7 @@ internal static class KitSelfTest
             Follow(cap, CloseDistance);
             yield return 1.2f;
             FramedCapture("closeup-sporecap-walking", At(cap));
+            yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
         else Check(false, "showcase: the new Sporecap was found");
 
@@ -493,8 +499,10 @@ internal static class KitSelfTest
         Api?.GetMethod("CloseUp")?.Invoke(null, new object[] { lastSeen, CloseDistance + 3f });
         yield return 0.2f;
         FramedCapture("closeup-spore-burst", lastSeen);
+        yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         yield return 1f;
         FramedCapture("closeup-spore-cloud", lastSeen);
+        yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         CloseUpOff();
         Quiet(false);
         HopDriver.TestHold = false;
