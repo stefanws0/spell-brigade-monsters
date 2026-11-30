@@ -28,12 +28,15 @@ still, then hops forward, and is never more than about 0.33 s behind its hitbox.
 
 Charge-up leap (`Game/HopDriver.cs` host, `Game/LeapNet.cs`, `Game/FrogMotion.cs`): its own clip `Leapling_leap.sbm`
 (56 frames = two hop loops, so it starts and ends on a hop loop's first frame): crouch and rump wiggle until 0.40,
-push 0.40-0.47, airborne to 0.82 with an apex of 1.1 m, landing slide to 0.87. The host picks the landing spot on a
-leap clip start (0.8 m short of a player 3.5-10 m away, at most 7 m, stopped at the walkable area's edge), locks the
-Leapling's movement, sends a named message, puts the pathfinding agent down on the spot at 0.82 and unlocks at 0.9.
-Every player shows the clip on a second, hidden renderer next to the main one and carries it from where the frog sat
-to the landing spot; afterwards the model waits there for the hitbox to arrive. Clients start at their own next clip
-start, so they see the leap up to 1.4 s after the host.
+push 0.40-0.47, airborne to 0.82 with an apex of 1.6 m, landing slide to 0.87. The host picks the landing spot when the
+cooldown is over: 0.8 m short of a player 3.5-10 m away (measured from where the frog will be when the leap starts, as
+it keeps walking until then), at most 7 m, stopped at the walkable area's edge, and sends a named message. The leap
+starts on the frog's next hop-loop start (at most 0.7 s later; its per-mob animation offset counts), with the leap
+clip's own offset set so its frame 0 (the crouch, the same pose as the hop's frame 0) shows exactly then. Movement is
+locked for the crouch; at push-off it is unlocked and the pathfinding agent is steered along the arc with
+EnemyNavigationController.Move every frame (closed loop; Crabling clones have no knockback controller, and Warp or Move
+while locked do not stick). Every player shows the clip on a second, hidden renderer next to the main one and carries
+it from where the frog sat to the landing spot. Clients start at their own next hop-loop start.
 
 Sources:
 - Jumping in frogs, review of the jump phases: https://pmc.ncbi.nlm.nih.gov/articles/PMC6170761

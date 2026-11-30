@@ -36,6 +36,7 @@ internal static class FrogMotion
         public bool Pending, Playing;
         public double Start;
         public Vector3 From, To;
+        public float LeapOffset;
         public Quaternion Facing;
         public float HoldUntil, TurnStart = -10f;
         public Quaternion TurnFrom;
@@ -158,17 +159,29 @@ internal static class FrogMotion
     /// </summary>
     public static bool Order(LeapOrder order, bool local) => Order(order, local, out _);
 
-    /// <summary>start: the shader time the frog's leap clip starts (its next leap clip start, at most 1.4 s away).</summary>
-    public static bool Order(LeapOrder order, bool local, out double start)
+    /// <summary>
+    /// The shader time this frog's leap would start if ordered now: its next hop-loop start (at most 0.7 s away, so
+    /// the leap clip takes over from the hop's first frame, which it shares), or -1 when it cannot leap now.
+    /// </summary>
+    public static double PlanStart(ulong networkObjectId)
     {
-        start = 0;
-        if (!ById.TryGetValue(order.NetworkObjectId, out var f) || f.Playing || f.Pending) return false;
+        if (!ById.TryGetValue(networkObjectId, out var f) || f.Playing || f.Pending) return -1;
         RefreshOffset(f, -100f);
         f.OffsetReadAt = Time.time;
         double sh = Shift(f);
-        double now = ShaderClock.Now + sh;
         // a little ahead, so the clip swap never lands mid-frame late
-        f.Start = HopMotion.NextClipStart(now + 0.02, HopMotion.LeapSeconds) - sh;
+        return HopMotion.NextClipStart(ShaderClock.Now + sh + 0.02, HopMotion.Period) - sh;
+    }
+
+    /// <summary>start: the shader time the frog's leap clip starts (see PlanStart).</summary>
+    public static bool Order(LeapOrder order, bool local, out double start)
+    {
+        start = PlanStart(order.NetworkObjectId);
+        if (start < 0 || !ById.TryGetValue(order.NetworkObjectId, out var f)) return false;
+        f.Start = start;
+        // the leap clip's own offset: its frame 0 (the crouch, same pose as the hop's frame 0) shows exactly at Start
+        double off = -start * HopMotion.Framerate % HopMotion.LeapFrames;
+        f.LeapOffset = (float)(off < 0 ? off + HopMotion.LeapFrames : off);
         f.To = new Vector3(order.X, order.Y, order.Z);
         f.Pending = true;
         start = f.Start;
@@ -209,7 +222,7 @@ internal static class FrogMotion
                     {
                         // shader frame the leap model shows now, share of the way the model has travelled, and how
                         // far the hitbox (root) has come: the frame should be mid-air (about 19-33) while it travels
-                        int frame = (int)Math.Floor((t * HopMotion.Framerate + f.AnimOffset) % HopMotion.LeapFrames);
+                        int frame = (int)Math.Floor((t * HopMotion.Framerate + f.LeapOffset) % HopMotion.LeapFrames);
                         var rd = f.Root.position - f.From;
                         rd.y = 0f;
                         var full = f.To - f.From;
@@ -294,11 +307,11 @@ internal static class FrogMotion
         f.Facing = dir.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(dir.normalized, Vector3.up) * local : f.Visual.rotation;
         f.LeapVisual.SetPositionAndRotation(f.From, f.Facing);
         f.LeapVisual.localScale = f.Visual.localScale;
-        // same animation offset as the main model, and the leap clip's own frame count (the main model's block
-        // may carry the hop's)
+        // the leap clip's own offset (frame 0 at Start, see Order) and frame count (the main model's block may
+        // carry the hop's)
         _mpb ??= new MaterialPropertyBlock();
         f.LeapRenderer.GetPropertyBlock(_mpb);
-        _mpb.SetFloat(OffsetId, f.AnimOffset);
+        _mpb.SetFloat(OffsetId, f.LeapOffset);
         _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
         _mpb.SetFloat(FramerateId, HopMotion.Framerate);
         f.LeapRenderer.SetPropertyBlock(_mpb);

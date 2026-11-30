@@ -8,7 +8,7 @@ using UnityEngine;
 using UnityEngine.AI;
 
 /// <summary>
-/// Host only: the Leapling's charge-up leap. On a leap clip start (every 1.4 s of shader time), a Leapling whose
+/// Host only: the Leapling's charge-up leap. On its next hop-loop start (at most 0.7 s away), a Leapling whose
 /// cooldown is over and that has a player 3.5-10 m away leaps: it stops (LockMovement) for the crouch and wiggle,
 /// its navigator is put down on the landing spot when the clip lands, then it moves on. FrogMotion draws it on every
 /// player's screen (the host's message tells the clients).
@@ -100,12 +100,19 @@ internal static class HopDriver
         if (nav.IsMovementLocked() || nav.GetSpeedMultiplier() < 0.99f) return; // frozen, slowed or busy: not now
         var from = nav.transform.position;
         var player = NearestPlayer(from, out float d);
+        if (player == null) return;
+        // it keeps walking towards the player until the leap starts (its next hop loop, up to 0.7 s): plan the leap
+        // from where it will be then, so it never ends up a tiny hop from close by (self-test round 5, leap 11)
+        double start = FrogMotion.PlanStart(nav.NetworkObjectId);
+        if (start < 0) return;
+        float speed = MonsterFactory.ByType.TryGetValue(Monsters.Leapling.EnemyType, out var built) ? built.Stats.Speed : 2.5f;
+        float walk = Mathf.Clamp((float)(start - ShaderClock.Now), 0f, 1f) * speed;
         float min = _testMin && KitSelfTest.Active ? 2.8f : ModConfig.LeapMinDistance.Value;
-        float length = LeapPlan.Length(d, min, ModConfig.LeapMaxDistance.Value);
-        if (player == null || length <= 0f) return;
+        float length = LeapPlan.Length(d - walk, min, ModConfig.LeapMaxDistance.Value);
+        if (length <= 0f) return;
         var dir = player.Value - from;
         dir.y = 0f;
-        var target = from + dir.normalized * length;
+        var target = from + dir.normalized * (walk + length);
         if (!NavMesh.SamplePosition(target, out var hit, 1.5f, NavMesh.AllAreas)) return;
         target = hit.position;
         // over other mobs yes, through walls no: stop at the walkable area's edge
@@ -116,19 +123,19 @@ internal static class HopDriver
             target = edge.position + (back.sqrMagnitude > 1e-4f ? back.normalized * 0.4f : Vector3.zero);
             var flat = target - from;
             flat.y = 0f;
-            length = flat.magnitude;
+            length = flat.magnitude - walk;
             if (length < 2f) return;
         }
 
         var order = new LeapOrder(nav.NetworkObjectId, target.x, target.y, target.z);
-        if (!FrogMotion.Order(order, local: true, out var start)) return;
+        if (!FrogMotion.Order(order, local: true, out start)) return;
         LeapNet.Broadcast(order);
         h.Leaping = true;
         h.Locked = h.Landed = false;
-        h.Start = start; // this frog's next leap clip start (its animation offset), at most 1.4 s away
+        h.Start = start; // this frog's next hop-loop start (its animation offset), at most 0.7 s away
         h.Target = target;
         h.Number = ++_leaps;
-        if (h.Number <= 3) ModLog.Info($"Leap {h.Number}: a Leapling charges up to leap {length:0.0} m at a player {d:0.0} m away.");
+        if (h.Number <= 3) ModLog.Info($"Leap {h.Number}: a Leapling charges up to leap {length:0.0} m (after walking about {walk:0.0} m) at a player {d:0.0} m away.");
     }
 
     private static void Continue(Hopper h, double t, float now)
@@ -258,7 +265,7 @@ internal static class HopDriver
     /// <summary>Self-test: no leaps until LeapSoon.</summary>
     public static bool TestHold;
 
-    /// <summary>Self-test: every Leapling may leap at the next clip start, at a player 2.8 m away or more.</summary>
+    /// <summary>Self-test: every Leapling may leap at its next hop-loop start, at a player 2.8 m away or more.</summary>
     public static void LeapSoon()
     {
         TestHold = false;
