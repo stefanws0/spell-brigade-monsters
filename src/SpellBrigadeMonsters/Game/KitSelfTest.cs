@@ -72,14 +72,9 @@ internal static class KitSelfTest
         EnemySpawner.Instance.SpawnEnemy(b.Prefab, pos, EnemySpawnRotation.TowardsClosestPlayer);
     }
 
-    private static IEnumerator Spawn()
+    /// <summary>The player's spells would kill them in seconds: spawn them 500x as tough (test only, restored at once).</summary>
+    private static void SpawnTough(Vector3 at, params (MonsterDef def, float yaw, float distance)[] what)
     {
-        var me = LocalPlayer();
-        if (me == null) throw new InvalidOperationException("no local player");
-        var at = me.position;
-        int frogs0 = FrogMotion.Count, trails0 = SnailTrail.Trails;
-        HopDriver.TestHold = true; // no leap until the leap step
-        // the player's spells would kill them in seconds: spawn them 500x as tough (test only, restored at once)
         var tough = new System.Collections.Generic.List<(EnemyHealthContainer h, float hp)>();
         foreach (var b in MonsterFactory.ByType.Values)
         {
@@ -90,16 +85,24 @@ internal static class KitSelfTest
 
         try
         {
-            for (int i = 0; i < 3; i++) SpawnAt(Monsters.Leapling, at, 150f + 15f * i, 9f);
-            SpawnAt(Monsters.Shellsnail, at, 40f, 6f);
+            foreach (var (def, yaw, distance) in what) SpawnAt(def, at, yaw, distance);
         }
         finally
         {
             foreach (var (hc, hp) in tough) hc.maxHealth = hp;
         }
+    }
 
+    private static IEnumerator Spawn()
+    {
+        var me = LocalPlayer();
+        if (me == null) throw new InvalidOperationException("no local player");
+        var at = me.position;
+        int frogs0 = FrogMotion.Count, trails0 = SnailTrail.Trails;
+        HopDriver.TestHold = true; // no leap until the leap step
+        SpawnTough(at, (Monsters.Leapling, 150f, 9f), (Monsters.Leapling, 165f, 9f), (Monsters.Leapling, 180f, 9f), (Monsters.Shellsnail, 40f, 6f));
         yield return (Func<bool>)(() => FrogMotion.Count >= frogs0 + 3 && SnailTrail.Trails >= trails0 + 1);
-        yield return 1.5f;
+        yield return 0.3f; // they reach the player in about 3.5 s: the hop step measures them on the way
         Capture("monsters-spawned");
         Check(FrogMotion.Count >= 3, $"Leaplings registered for hop/leap drawing ({FrogMotion.Count})");
         Check(SnailTrail.Trails >= 1, $"Shellsnail has its trail ({SnailTrail.Trails})");
@@ -154,6 +157,11 @@ internal static class KitSelfTest
     private static IEnumerator Leap()
     {
         int begun = FrogMotion.LeapsBegun, checks = HopDriver.Checks;
+        // the first frogs are on the player by now: a fresh pack 9 m away leaps as it comes in range
+        var me = LocalPlayer();
+        if (me == null) throw new InvalidOperationException("no local player");
+        SpawnTough(me.position, (Monsters.Leapling, 250f, 9f));
+        yield return 0.3f;
         HopDriver.LeapSoon();
         yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun || FrogMotion.AnyLeap());
         yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= 0.22f);
