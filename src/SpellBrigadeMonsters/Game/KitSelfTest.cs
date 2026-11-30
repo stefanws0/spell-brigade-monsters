@@ -236,14 +236,16 @@ internal static class KitSelfTest
         Mark("trail bit: " + SnailTrail.DescribeOne());
         int faded0 = SnailTrail.Faded;
         int live0 = SnailTrail.Placed - faded0; // bits still out there when the window opens
-        yield return life + 3f;
+        yield return 1f;
+        int early = SnailTrail.Placed - faded0; // bits out (or laid) in the first second: all must be gone by the end
+        yield return life + 2f;
         Capture("snail-trail-later");
         Quiet(false);
         int old = SnailTrail.LiveOlderThan(life + 2.5f);
         Mark($"trail: {SnailTrail.Placed} bits placed, {SnailTrail.Faded} faded, {old} still there after {life + 2.5f:0.#} s");
         // a snail that stopped laying trail (round 8) has nothing left to fade: then only the age check counts
-        Check(SnailTrail.Faded > faded0 || (live0 == 0 && SnailTrail.Placed == faded0 + live0),
-            $"trail bits fade ({SnailTrail.Faded - faded0} in the last {life + 3f:0.#} s, {live0} were out when it started)");
+        Check(early == 0 || SnailTrail.Faded - faded0 >= early,
+            $"trail bits fade ({SnailTrail.Faded - faded0} in the last {life + 3f:0.#} s; {early} were out in its first second, {live0} at its start)");
         Check(old == 0, $"no trail bit lives longer than {life + 2.5f:0.#} s ({old} do)");
         // a fresh snail on open ground (the first one is stuck in the crowd round the player): its trail by eye
         var me = LocalPlayer();
