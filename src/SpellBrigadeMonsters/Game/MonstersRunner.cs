@@ -35,6 +35,7 @@ public class MonstersRunner : MonoBehaviour
             HopDriver.Tick();
             FrogMotion.Tick();
             SnailTrail.Tick();
+            Fx.Tick();
             if (Time.frameCount % 300 == 0) SnailTrail.Prune();
         }
         catch (Exception ex)

@@ -44,6 +44,7 @@ internal static class KitSelfTest
             add.Invoke(null, new object[] { Mod, "Shellsnail trail fades", 730, (Func<IEnumerator>)Trail });
             add.Invoke(null, new object[] { Mod, "Spine Urchin shoots a fan of spines", 740, (Func<IEnumerator>)UrchinShoots });
             add.Invoke(null, new object[] { Mod, "Sporecap walks and leaves a spore cloud", 750, (Func<IEnumerator>)SporecapCloud });
+            add.Invoke(null, new object[] { Mod, "close-up showcase, one monster at a time", 760, (Func<IEnumerator>)Showcase });
             ModLog.Info("Test Kit found: Monsters self-test steps added (700-730).");
         }
         catch (Exception ex)
@@ -196,12 +197,17 @@ internal static class KitSelfTest
             FrogMotion.TraceNextLeap();
             HopDriver.LeapSoon();
             yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun);
-            yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= 0.22f);
-            if (round == 2) Capture("leap-charge-up");
-            yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= 0.62f || FrogMotion.PlayingPhase() < 0f);
-            if (round == 2) Capture("leap-in-the-air");
+            int fx0 = Fx.Spawned;
+            // five frames across the action (round 2): crouch, take-off, top of the arc, touch-down (dust), after
+            foreach (var (phase, label) in new[] { (0.22f, "leap-1-crouch"), (0.47f, "leap-2-take-off"), (0.64f, "leap-3-top-of-arc"), (0.84f, "leap-4-touch-down") })
+            {
+                yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f);
+                if (round == 2) Capture(label);
+            }
+
             yield return (Func<bool>)(() => HopDriver.Checks > checks);
-            if (round == 2) Capture("leap-landed");
+            if (round == 2) Capture("leap-5-after");
+            if (round == 2) Check(Fx.Spawned - fx0 >= 3, $"leap effects shown: warning ring, blob shadow, landing dust ({Fx.Spawned - fx0} decals)");
             Mark($"leap round {round}: agent {HopDriver.LastAgentMiss:0.00} m from the landing spot when it lands, hitbox {HopDriver.LastRootMiss:0.00} m 0.5 s later");
             Mark($"leap round {round} trace (shader frame:model share of the way:hitbox share): {FrogMotion.TakeTrace()}");
             HopDriver.TestHold = true;
@@ -263,6 +269,10 @@ internal static class KitSelfTest
         Quiet(true); // the urchins are 500x tough: nothing needs the player's spells here
         float until = Time.realtimeSinceStartup + 15f;
         yield return 1f;
+        int wind0 = UrchinSpines.WindUps;
+        yield return (Func<bool>)(() => UrchinSpines.WindUps > wind0 || Time.realtimeSinceStartup > until);
+        yield return 0.3f;
+        Capture("urchin-wind-up");
         yield return (Func<bool>)(() => UrchinSpines.InFlight() >= 2 || Time.realtimeSinceStartup > until);
         Capture("urchin-spines-in-flight");
         yield return (Func<bool>)(() => UrchinSpines.Fired >= fired0 + ModConfig.UrchinSpines.Value || Time.realtimeSinceStartup > until);
@@ -270,6 +280,7 @@ internal static class KitSelfTest
         int fired = UrchinSpines.Fired - fired0;
         Mark($"urchin: {fired} spines fired, last aim error {UrchinSpines.LastAimError:0.0} deg; models corrected upright {Upright.Corrections}x (worst tilt {Upright.WorstTilt:0} deg)");
         Check(fired >= ModConfig.UrchinSpines.Value, $"Spine Urchins shoot spines ({fired} in 15 s)");
+        Check(UrchinSpines.WindUps > wind0, $"urchins swell up before they shoot ({UrchinSpines.WindUps - wind0} wind-ups)");
         Check(UrchinSpines.LastAimError >= 0f && UrchinSpines.LastAimError < 2f, $"spines fly point first ({UrchinSpines.LastAimError:0.0} deg off)");
     }
 
@@ -294,5 +305,127 @@ internal static class KitSelfTest
         Quiet(false);
         Mark($"sporecap: {zones} spore cloud(s) after the kills; models corrected upright {Upright.Corrections}x (worst tilt {Upright.WorstTilt:0} deg)");
         Check(zones > 0, $"a dead Sporecap leaves a spore cloud ({zones})");
+        Check(SporeCloud.Bursts > 0, $"the cloud's edge is marked on the ground ({SporeCloud.Bursts} bursts)");
+    }
+
+    // ---- kit 0.3.8+: empty the arena and film one monster up close (older kits skip these)
+    private static int ClearEnemies() => (int?)Api?.GetMethod("ClearEnemies")?.Invoke(null, null) ?? -1;
+    private static void Follow(Transform t, float distance) => Api?.GetMethod("CloseUpFollow")?.Invoke(null, new object[] { t, distance });
+    private static void CloseUpOff() => Api?.GetMethod("CloseUpOff")?.Invoke(null, null);
+
+    private static Transform? Newest(MonsterDef def, Vector3 near)
+    {
+        Transform? best = null;
+        float bd = float.MaxValue;
+        foreach (var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
+        {
+            if (e == null || (int)e.enemyType != def.EnemyType) continue;
+            float d = (e.transform.position - near).sqrMagnitude;
+            if (d < bd)
+            {
+                bd = d;
+                best = e.transform;
+            }
+        }
+
+        return best;
+    }
+
+    private static Vector3 Around(Vector3 at, float yaw, float distance) => at + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * distance;
+
+    private static IEnumerator Showcase()
+    {
+        var me = LocalPlayer();
+        if (me == null) throw new InvalidOperationException("no local player");
+        if (Api?.GetMethod("CloseUpFollow") == null)
+        {
+            Mark("showcase skipped: this test kit has no close-up camera (0.3.8+)");
+            yield break;
+        }
+
+        Quiet(true);
+
+        // Shellsnail: walks across open ground, slime behind it
+        int cleared = ClearEnemies();
+        yield return 0.5f;
+        SpawnTough(me.position, (Monsters.Shellsnail, 90f, 10f));
+        yield return 0.3f;
+        var snail = Newest(Monsters.Shellsnail, Around(me.position, 90f, 10f));
+        if (snail != null)
+        {
+            Follow(snail, 8f);
+            yield return 2.5f;
+            Capture("closeup-snail-walking");
+            yield return 2f;
+            Capture("closeup-snail-trail-fading");
+        }
+
+        // Spine Urchin: wind-up and a fan of spines
+        ClearEnemies();
+        yield return 0.5f;
+        SpawnTough(me.position, (Monsters.Urchin, 200f, 7f));
+        yield return 0.3f;
+        var urchin = Newest(Monsters.Urchin, Around(me.position, 200f, 7f));
+        if (urchin != null)
+        {
+            Follow(urchin, 8f);
+            float until = Time.realtimeSinceStartup + 8f;
+            int w0 = UrchinSpines.WindUps;
+            yield return (Func<bool>)(() => UrchinSpines.WindUps > w0 || Time.realtimeSinceStartup > until);
+            yield return 0.3f;
+            Capture("closeup-urchin-wind-up");
+            int f0 = UrchinSpines.Fired;
+            yield return (Func<bool>)(() => UrchinSpines.Fired > f0 || Time.realtimeSinceStartup > until);
+            yield return 0.25f;
+            Capture("closeup-urchin-spines");
+        }
+
+        // Leapling: one pack leaps at the player; the camera watches the player, where they land
+        ClearEnemies();
+        yield return 0.5f;
+        Follow(me, 9f);
+        SpawnTough(me.position, (Monsters.Leapling, 330f, 9f));
+        yield return 0.3f;
+        HopDriver.LeapSoon();
+        int begun = FrogMotion.LeapsBegun;
+        float leapUntil = Time.realtimeSinceStartup + 6f;
+        yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun || Time.realtimeSinceStartup > leapUntil);
+        foreach (var (phase, label) in new[] { (0.25f, "closeup-leap-crouch"), (0.62f, "closeup-leap-air"), (0.86f, "closeup-leap-touch-down") })
+        {
+            yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f || Time.realtimeSinceStartup > leapUntil);
+            Capture(label);
+        }
+
+        HopDriver.TestHold = true;
+
+        // Sporecap: walks, then dies into its cloud (spells back on for the kill)
+        ClearEnemies();
+        yield return 0.5f;
+        SpawnTough(me.position, (Monsters.Sporecap, 140f, 6f));
+        yield return 0.3f;
+        var cap = Newest(Monsters.Sporecap, Around(me.position, 140f, 6f));
+        if (cap != null)
+        {
+            Follow(cap, 7f);
+            yield return 1.2f;
+            Capture("closeup-sporecap-walking");
+        }
+
+        ClearEnemies();
+        Follow(me, 9f);
+        int b0 = SporeCloud.Bursts;
+        SpawnAt(Monsters.Sporecap, me.position, 60f, 3f);
+        Quiet(false);
+        float cloudUntil = Time.realtimeSinceStartup + 12f;
+        yield return (Func<bool>)(() => SporeCloud.Bursts > b0 || Time.realtimeSinceStartup > cloudUntil);
+        Quiet(true);
+        yield return 0.2f;
+        Capture("closeup-spore-burst");
+        yield return 1f;
+        Capture("closeup-spore-cloud");
+        CloseUpOff();
+        Quiet(false);
+        HopDriver.TestHold = false;
+        Mark($"showcase: cleared {cleared} enemies first; wind-ups {UrchinSpines.WindUps}, spore bursts {SporeCloud.Bursts}, decals {Fx.Spawned}");
     }
 }

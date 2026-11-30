@@ -1,0 +1,239 @@
+namespace SpellBrigadeMonsters.Game;
+
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Small, local (every peer draws its own) readability effects made in code: flat ground decals (warning ring,
+/// dust ring, blob shadow, slime) on a transparent URP Unlit material, and scale pulses. Ticked by MonstersRunner.
+/// </summary>
+internal static class Fx
+{
+    private static Mesh? _quad;
+    private static Texture2D? _ring, _disc, _slime;
+    private static readonly Dictionary<string, Material> Mats = new();
+    private static MaterialPropertyBlock? _mpb;
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+
+    public sealed class Decal
+    {
+        public GameObject Go = null!;
+        public MeshRenderer Renderer = null!;
+        public Color Color;
+        public float Born, Life;
+        public float Size0, Size1;  // diameter at birth and at the end
+        public float FadeIn, FadeOut;
+        public float Pulse;          // 0 = steady; >0 = flashes this many times a second
+        public Func<Vector3>? Follow;  // optional: where it is each frame
+        public Func<float>? Scale;     // optional: diameter multiplier each frame
+        public bool Dead;
+    }
+
+    private sealed class PulseFx
+    {
+        public Transform T = null!;
+        public Vector3 Base;
+        public float Born, Life, Amount, PeakAt;
+    }
+
+    private static readonly List<Decal> Decals = new();
+    private static readonly List<PulseFx> Pulses = new();
+
+    public static int LiveDecals => Decals.Count;
+    public static int Spawned { get; private set; }
+
+    // ------------------------------------------------------------------ textures / materials
+
+    private static Texture2D Radial(string name, Func<float, float> alpha, Func<float, float>? bright = null)
+    {
+        const int n = 128;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { name = name, wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
+            float r = Mathf.Sqrt(dx * dx + dy * dy);
+            float a = r >= 1f ? 0f : Mathf.Clamp01(alpha(r));
+            float b = bright != null ? Mathf.Clamp01(bright(r)) : 1f;
+            tex.SetPixel(x, y, new Color(b, b, b, a));
+        }
+
+        tex.Apply(false, true);
+        UnityEngine.Object.DontDestroyOnLoad(tex);
+        return tex;
+    }
+
+    /// <summary>Ring: a bright 12 %-wide band at the edge and a faint fill inside (a "landing here" marker).</summary>
+    public static Texture2D RingTex => _ring ??= Radial("SBM_Ring",
+        r => Mathf.Max(Mathf.SmoothStep(0.78f, 0.88f, r) * (1f - Mathf.SmoothStep(0.94f, 1f, r)), 0.22f * (1f - Mathf.SmoothStep(0.8f, 0.9f, r))));
+
+    /// <summary>Soft disc (blob shadow, dust).</summary>
+    public static Texture2D DiscTex => _disc ??= Radial("SBM_Disc", r => 1f - Mathf.SmoothStep(0.35f, 1f, r));
+
+    /// <summary>Slime puddle: solid body, brighter rim, soft outside edge.</summary>
+    public static Texture2D SlimeTex => _slime ??= Radial("SBM_Slime",
+        r => 1f - Mathf.SmoothStep(0.82f, 1f, r),
+        r => 0.72f + 0.28f * Mathf.SmoothStep(0.6f, 0.85f, r));
+
+    /// <summary>URP Unlit, transparent, alpha blended (or additive), drawn on top of the ground, no depth write.</summary>
+    public static Material? Transparent(string key, Texture2D tex, bool additive = false, bool vertexColors = false)
+    {
+        if (Mats.TryGetValue(key, out var m) && m != null) return m;
+        // trails need the particle shader (it multiplies by vertex colour); decals use plain Unlit
+        var shader = vertexColors
+            ? Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit")
+            : Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        if (shader == null)
+        {
+            ModLog.WarnOnce("fx-shader", "Effects: no URP Unlit shader found; ground markers are off.");
+            return null;
+        }
+
+        m = new Material(shader) { name = "SBM_" + key };
+        m.SetTexture("_BaseMap", tex);
+        if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex);
+        m.SetColor(BaseColorId, Color.white);
+        m.SetFloat("_Surface", 1f);
+        m.SetFloat("_Blend", additive ? 2f : 0f);
+        m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        m.SetFloat("_DstBlend", (float)(additive ? UnityEngine.Rendering.BlendMode.One : UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+        m.SetFloat("_ZWrite", 0f);
+        m.SetFloat("_Cull", 0f);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = 3000;
+        UnityEngine.Object.DontDestroyOnLoad(m);
+        Mats[key] = m;
+        ModLog.InfoOnce("fx-" + key, $"Effects: material {key} uses {shader.name}.");
+        return m;
+    }
+
+    private static Mesh Quad()
+    {
+        if (_quad != null) return _quad;
+        // flat on the ground (XZ), 1 m across, facing up
+        _quad = new Mesh { name = "SBM_GroundQuad" };
+        _quad.vertices = new[] { new Vector3(-0.5f, 0, -0.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(0.5f, 0, 0.5f), new Vector3(0.5f, 0, -0.5f) };
+        _quad.uv = new[] { new Vector2(0, 0), new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0) };
+        _quad.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+        _quad.RecalculateNormals();
+        _quad.RecalculateBounds();
+        UnityEngine.Object.DontDestroyOnLoad(_quad);
+        return _quad;
+    }
+
+    /// <summary>A flat decal lying on the ground at `at` (y lifted 3 cm), parented to `parent` when given.</summary>
+    public static GameObject? GroundQuad(string name, Material? mat, Vector3 at, float diameter, float yaw = 0f, Transform? parent = null)
+    {
+        if (mat == null) return null;
+        var go = new GameObject(name);
+        if (parent != null) go.transform.SetParent(parent, false);
+        go.transform.position = at + Vector3.up * 0.03f;
+        go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        go.transform.localScale = new Vector3(diameter, 1f, diameter);
+        go.AddComponent<MeshFilter>().sharedMesh = Quad();
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = mat;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        return go;
+    }
+
+    public static void SetColor(Renderer r, Color c)
+    {
+        _mpb ??= new MaterialPropertyBlock();
+        r.GetPropertyBlock(_mpb);
+        _mpb.SetColor(BaseColorId, c);
+        _mpb.SetColor(ColorId, c);
+        r.SetPropertyBlock(_mpb);
+    }
+
+    /// <summary>A timed ground decal: grows from size0 to size1, fades in and out, optionally follows/pulses.</summary>
+    public static Decal? Spawn(string name, Material? mat, Vector3 at, Color color, float life, float size0, float size1,
+        float fadeIn = 0.08f, float fadeOut = 0.25f, float pulse = 0f, Func<Vector3>? follow = null, Func<float>? scale = null)
+    {
+        var go = GroundQuad(name, mat, at, size0, UnityEngine.Random.Range(0f, 360f));
+        if (go == null) return null;
+        var d = new Decal
+        {
+            Go = go, Renderer = go.GetComponent<MeshRenderer>(), Color = color, Born = Time.time, Life = life, Size0 = size0, Size1 = size1,
+            FadeIn = fadeIn, FadeOut = fadeOut, Pulse = pulse, Follow = follow, Scale = scale,
+        };
+        SetColor(d.Renderer, new Color(color.r, color.g, color.b, 0f));
+        Decals.Add(d);
+        Spawned++;
+        return d;
+    }
+
+    /// <summary>Scale `t` up by `amount` and back over `life` seconds (a swell, a recoil).</summary>
+    public static void Pulse(Transform t, Vector3 baseScale, float amount, float life, float peakAt = 0.3f)
+    {
+        foreach (var p in Pulses)
+            if (p.T == t)
+            {
+                p.Born = Time.time;
+                p.Life = life;
+                p.Amount = amount;
+                p.PeakAt = peakAt;
+                return;
+            }
+
+        Pulses.Add(new PulseFx { T = t, Base = baseScale, Born = Time.time, Life = life, Amount = amount, PeakAt = peakAt });
+    }
+
+    public static void Tick()
+    {
+        float now = Time.time;
+        for (int i = Decals.Count - 1; i >= 0; i--)
+        {
+            var d = Decals[i];
+            float age = now - d.Born;
+            if (d.Dead || d.Go == null || d.Go.WasCollected || age >= d.Life)
+            {
+                if (d.Go != null && !d.Go.WasCollected) UnityEngine.Object.Destroy(d.Go);
+                Decals.RemoveAt(i);
+                continue;
+            }
+
+            float k = d.Life > 0f ? age / d.Life : 1f;
+            float a = Mathf.Min(d.FadeIn > 0f ? age / d.FadeIn : 1f, d.FadeOut > 0f ? (d.Life - age) / d.FadeOut : 1f);
+            if (d.Pulse > 0f) a *= 0.65f + 0.35f * Mathf.Cos(age * d.Pulse * Mathf.PI * 2f);
+            float size = Mathf.Lerp(d.Size0, d.Size1, 1f - (1f - k) * (1f - k)) * (d.Scale != null ? d.Scale() : 1f);
+            d.Go.transform.localScale = new Vector3(size, 1f, size);
+            if (d.Follow != null) d.Go.transform.position = d.Follow() + Vector3.up * 0.03f;
+            SetColor(d.Renderer, new Color(d.Color.r, d.Color.g, d.Color.b, d.Color.a * Mathf.Clamp01(a)));
+        }
+
+        for (int i = Pulses.Count - 1; i >= 0; i--)
+        {
+            var p = Pulses[i];
+            float age = now - p.Born;
+            if (p.T == null || p.T.WasCollected)
+            {
+                Pulses.RemoveAt(i);
+                continue;
+            }
+
+            if (age >= p.Life)
+            {
+                p.T.localScale = p.Base;
+                Pulses.RemoveAt(i);
+                continue;
+            }
+
+            // swell up to the peak (eased), then a springy settle
+            float u = age / p.Life, pk = Mathf.Clamp(p.PeakAt, 0.05f, 0.95f);
+            float s = u < pk ? Mathf.Sin(u / pk * Mathf.PI * 0.5f) : Mathf.Cos((u - pk) / (1f - pk) * Mathf.PI * 1.5f) * (1f - u) / (1f - pk);
+            p.T.localScale = p.Base * (1f + p.Amount * s);
+        }
+    }
+
+    public static void Clear()
+    {
+        foreach (var d in Decals)
+            if (d.Go != null && !d.Go.WasCollected) UnityEngine.Object.Destroy(d.Go);
+        Decals.Clear();
+        Pulses.Clear();
+    }
+}

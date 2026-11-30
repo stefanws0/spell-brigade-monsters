@@ -137,8 +137,27 @@ internal static class SnailTrail
         Placed++;
         if (KitSelfTest.Active) Born[seg.Pointer] = (Time.time, seg);
         ModLog.InfoOnce("trail-seg", $"Snail trail: first segment placed (lasts {ModConfig.TrailSeconds.Value:0.#} s, size x{k:0.##}).");
+        SlimeDecal(seg);
         __result = seg;
         return false;
+    }
+
+    /// <summary>
+    /// The trail as a hazard you read at a glance: our own glossy slime puddle under each bit (the jellyfish bit's own
+    /// look barely shows on land maps), about as wide as the snail, with a brighter rim, fading out over its last 0.5 s.
+    /// </summary>
+    private static void SlimeDecal(JellyfishDamageTrailSegment seg)
+    {
+        var t = seg.transform;
+        var last = t.position;
+        float width = Mathf.Max(0.6f, 1.25f * ModConfig.Shellsnail.VisualScale.Value) * UnityEngine.Random.Range(0.85f, 1.1f);
+        Fx.Spawn("Shellsnail_Slime", Fx.Transparent("slime", Fx.SlimeTex), t.position, new Color(0.88f, 0.3f, 0.78f, 0.62f),
+            ModConfig.TrailSeconds.Value, width * 0.8f, width, fadeIn: 0.12f, fadeOut: 0.5f,
+            follow: () =>
+            {
+                if (t != null && !t.WasCollected) last = t.position;
+                return last;
+            });
     }
 
     [HarmonyPostfix]

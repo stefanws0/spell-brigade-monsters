@@ -37,6 +37,8 @@ internal static class FrogMotion
         public double Start;
         public Vector3 From, To;
         public float LeapOffset;
+        public bool DustDone;
+        public float LeapU;
         public Quaternion Facing;
         public float HoldUntil, TurnStart = -10f;
         public Quaternion TurnFrom;
@@ -214,6 +216,15 @@ internal static class FrogMotion
             if (f.Playing)
             {
                 float u = (float)((t - f.Start) / HopMotion.LeapSeconds);
+                f.LeapU = u;
+                if (!f.DustDone && u >= HopMotion.Leap.AirEnd)
+                {
+                    // the payoff: a dust ring bursts out where it lands
+                    f.DustDone = true;
+                    Fx.Spawn("Leapling_LandingDust", Fx.Transparent("dust", Fx.RingTex), f.To, new Color(0.96f, 0.88f, 0.74f, 0.9f),
+                        0.45f, 0.5f * f.Visual.localScale.x, 2.4f * f.Visual.localScale.x, fadeIn: 0.02f, fadeOut: 0.3f);
+                }
+
                 if (u < 1f)
                 {
                     float p = HopMotion.Leap.Progress(u);
@@ -318,6 +329,7 @@ internal static class FrogMotion
         f.LeapRenderer.enabled = true;
         f.MainRenderer.enabled = false;
         LeapsBegun++;
+        LeapEffects(f);
         if (_traceNext)
         {
             _traceNext = false;
@@ -327,6 +339,35 @@ internal static class FrogMotion
     }
 
     /// <summary>Back to hopping, from the landing spot: the offset makes the model start there.</summary>
+    /// <summary>
+    /// The tell and the read of the leap from the game's high camera: a pulsing warning ring on the landing spot from
+    /// the crouch until it lands, and a blob shadow under the frog that shrinks and fades while it is high up.
+    /// </summary>
+    private static void LeapEffects(Frog f)
+    {
+        f.DustDone = false;
+        f.LeapU = 0f;
+        float s = f.Visual.localScale.x;
+        float untilLand = HopMotion.Leap.AirEnd * HopMotion.LeapSeconds;
+        Fx.Spawn("Leapling_LandingWarning", Fx.Transparent("ring", Fx.RingTex), f.To, new Color(1f, 0.32f, 0.18f, 0.85f),
+            untilLand, 1.7f * s, 1.05f * s, fadeIn: 0.15f, fadeOut: 0.08f, pulse: 2.5f);
+        var frog = f;
+        Fx.Spawn("Leapling_BlobShadow", Fx.Transparent("shadow", Fx.DiscTex), f.From, new Color(0f, 0f, 0f, 0.5f),
+            HopMotion.LeapSeconds * HopMotion.Leap.SlideEnd, 0.95f * s, 0.95f * s, fadeIn: 0.1f, fadeOut: 0.1f,
+            follow: () =>
+            {
+                var p = frog.LeapVisual != null && !frog.LeapVisual.WasCollected ? frog.LeapVisual.position : frog.To;
+                float k = HopMotion.Leap.Progress(Mathf.Clamp01(frog.LeapU));
+                p.y = Mathf.Lerp(frog.From.y, frog.To.y, k);
+                return p;
+            },
+            scale: () =>
+            {
+                float a = Mathf.Clamp01((frog.LeapU - HopMotion.Leap.AirStart) / (HopMotion.Leap.AirEnd - HopMotion.Leap.AirStart));
+                return 1f - 0.5f * 4f * a * (1f - a); // smallest at the top of the arc
+            });
+    }
+
     private static void EndLeap(Frog f, Vector3 home, float now)
     {
         f.Playing = false;

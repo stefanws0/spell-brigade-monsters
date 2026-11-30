@@ -66,9 +66,56 @@ internal static class UrchinSpines
         var mr = vis.AddComponent<MeshRenderer>();
         mr.sharedMaterial = SpineMaterial(baseMat);
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        AddTrail(vis);
         spawner.projectilePrefab = spine;
         ModLog.Info($"Urchin: spine projectile ready (material shader {mr.sharedMaterial?.shader?.name ?? "none"}).");
     }
+
+    public const float WindUp = 0.4f;
+
+    private static Transform? UrchinVisual(Component c)
+    {
+        var enemy = c.GetComponentInParent<Enemy>();
+        if (enemy == null || (int)enemy.enemyType != Monsters.Urchin.EnemyType || enemy.visualsRoot == null) return null;
+        return enemy.visualsRoot.Find(Monsters.Urchin.Name + "_Visual");
+    }
+
+    /// <summary>The Spitter shoots without a wind-up; the urchin gets one: 0.4 s in which it swells up, bristling.</summary>
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(NullProjectileShooterAnimationPlayer), nameof(NullProjectileShooterAnimationPlayer.GetShootTelegraphDuration))]
+    private static void TelegraphTime(NullProjectileShooterAnimationPlayer __instance, ref float __result)
+    {
+        try
+        {
+            if (UrchinVisual(__instance) != null) __result = Math.Max(__result, WindUp);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("spine-telegraph", ex, Time.realtimeSinceStartup);
+        }
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(NullProjectileShooterAnimationPlayer), nameof(NullProjectileShooterAnimationPlayer.StartTelegraph))]
+    private static void Swell(NullProjectileShooterAnimationPlayer __instance)
+    {
+        try
+        {
+            var vis = UrchinVisual(__instance);
+            if (vis == null) return;
+            float k = ModConfig.Urchin.VisualScale.Value;
+            // grows for the whole wind-up, snaps back as the spines leave (a recoil)
+            Fx.Pulse(vis, new Vector3(k, k, k), 0.2f, WindUp + 0.3f, WindUp / (WindUp + 0.3f));
+            WindUps++;
+            ModLog.InfoOnce("urchin-windup", "Urchin: first wind-up before a shot.");
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("spine-swell", ex, Time.realtimeSinceStartup);
+        }
+    }
+
+    public static int WindUps { get; private set; }
 
     /// <summary>Point the spine along its flight on every peer (the projectile itself does not turn).</summary>
     [HarmonyPostfix]
@@ -83,6 +130,8 @@ internal static class UrchinSpines
             d.y = 0f;
             if (d.sqrMagnitude < 1e-6f) return;
             vis.rotation = Quaternion.LookRotation(d.normalized, Vector3.up);
+            var trail = vis.GetComponent<TrailRenderer>();
+            if (trail != null) trail.Clear(); // a reused projectile must not streak from where it was
             Fired++;
             LastAimError = Vector3.Angle(vis.forward, d);
         }
@@ -90,6 +139,22 @@ internal static class UrchinSpines
         {
             ModLog.ErrorThrottled("spine-aim", ex, Time.realtimeSinceStartup);
         }
+    }
+
+    /// <summary>A short glowing streak behind each spine so a fan of them reads from the high camera.</summary>
+    private static void AddTrail(GameObject vis)
+    {
+        var mat = Fx.Transparent("spine-trail", Fx.DiscTex, additive: true, vertexColors: true);
+        if (mat == null) return;
+        var tr = vis.AddComponent<TrailRenderer>();
+        tr.sharedMaterial = mat;
+        tr.time = 0.22f;
+        tr.minVertexDistance = 0.05f;
+        tr.widthMultiplier = 0.16f;
+        tr.startColor = new Color(1f, 0.45f, 0.75f, 0.9f);
+        tr.endColor = new Color(0.9f, 0.3f, 0.7f, 0f);
+        tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        tr.receiveShadows = false;
     }
 
     /// <summary>A six-sided cone along +Z: 0.65 m long, 0.16 m thick at the base, tip in front, base a little behind
