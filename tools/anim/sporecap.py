@@ -23,7 +23,7 @@ HEIGHT = 1.15
 FRAMES = 15
 FRAMERATE = 40.0       # 15 / 40 = 0.375 s
 LOOP_SECONDS = FRAMES / FRAMERATE
-GROUND_SPEED = 1.25    # m/s it walks at in game (see ModConfig)
+GROUND_SPEED = 1.25    # m/s it walks at in game: Stinkbug 2.5 x SpeedMultiplier 0.5 (ModConfig)
 
 
 def classify(mesh):

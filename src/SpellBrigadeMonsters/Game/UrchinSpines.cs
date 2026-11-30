@@ -92,13 +92,13 @@ internal static class UrchinSpines
         }
     }
 
-    /// <summary>A six-sided cone along +Z: 0.5 m long, 0.06 m thick at the base, tip in front, base a little behind
+    /// <summary>A six-sided cone along +Z: 0.65 m long, 0.16 m thick at the base, tip in front, base a little behind
     /// the projectile's centre. UV v runs 0 (base) to 1 (tip).</summary>
     private static Mesh SpineMesh()
     {
         if (_mesh != null) return _mesh;
         const int sides = 6;
-        const float length = 0.5f, radius = 0.06f, back = -0.22f;
+        const float length = 0.65f, radius = 0.08f, back = -0.28f;
         var verts = new Vector3[sides * 2 + 2];
         var uvs = new Vector2[verts.Length];
         var tris = new int[sides * 6];
@@ -143,8 +143,8 @@ internal static class UrchinSpines
         for (int y = 0; y < 16; y++)
         {
             float v = y / 15f;
-            var c = v < 0.6f ? Color.Lerp(new Color(0.42f, 0.13f, 0.24f), new Color(0.62f, 0.25f, 0.36f), v / 0.6f)
-                             : Color.Lerp(new Color(0.62f, 0.25f, 0.36f), new Color(0.93f, 0.82f, 0.62f), (v - 0.6f) / 0.4f);
+            var c = v < 0.6f ? Color.Lerp(new Color(0.62f, 0.2f, 0.34f), new Color(0.82f, 0.36f, 0.48f), v / 0.6f)
+                             : Color.Lerp(new Color(0.82f, 0.36f, 0.48f), new Color(1f, 0.92f, 0.72f), (v - 0.6f) / 0.4f);
             tex.SetPixel(0, y, c);
         }
 
@@ -168,6 +168,13 @@ internal static class UrchinSpines
         foreach (var prop in new[] { "_BaseColor", "_Color" })
             if (_material.HasProperty(prop)) _material.SetColor(prop, Color.white);
         if (_material.HasProperty("_Smoothness")) _material.SetFloat("_Smoothness", 0.1f);
+        // a faint glow of its own colours so it reads against the grass from the game's high camera
+        if (_material.HasProperty("_EmissionMap") && _material.HasProperty("_EmissionColor"))
+        {
+            _material.EnableKeyword("_EMISSION");
+            _material.SetTexture("_EmissionMap", tex);
+            _material.SetColor("_EmissionColor", new Color(0.35f, 0.35f, 0.35f));
+        }
         UnityEngine.Object.DontDestroyOnLoad(_material);
         return _material;
     }

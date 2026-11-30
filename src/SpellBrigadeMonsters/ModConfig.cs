@@ -62,7 +62,7 @@ internal static class ModConfig
         Shellsnail = MonsterConfig.Bind(cfg, "Shellsnail", "Snipjaw", share: 0.03f, fromWave: 4, hp: 3f, dmg: 1.5f, speed: 0.6f, xp: 2.5f, scale: 0.75f);
         Leapling = MonsterConfig.Bind(cfg, "Leapling", "Crabling", share: 0.02f, fromWave: 2, hp: 0.6f, dmg: 1f, speed: 1.0f, xp: 1f);
         Urchin = MonsterConfig.Bind(cfg, "Urchin", "Spitter", share: 0.025f, fromWave: 3, hp: 1.2f, dmg: 1f, speed: 1f, xp: 1.5f);
-        Sporecap = MonsterConfig.Bind(cfg, "Sporecap", "Stinkbug", share: 0.03f, fromWave: 2, hp: 1f, dmg: 1f, speed: 1f, xp: 1f);
+        Sporecap = MonsterConfig.Bind(cfg, "Sporecap", "Stinkbug", share: 0.03f, fromWave: 2, hp: 0.5f, dmg: 1f, speed: 0.5f, xp: 0.5f); // Stinkbug: 1000 HP, 2.5 m/s, 12 XP; the waddle is made for 1.25 m/s
         UrchinSpines = cfg.Bind("Urchin", "SpinesPerShot", 3,
             new ConfigDescription("The Spine Urchin shoots a fan of this many spines (the Spitter shoots one). Every co-op player should use the same value.", new AcceptableValueRange<int>(1, 9)));
         UrchinSpread = cfg.Bind("Urchin", "Spread", 24f,
