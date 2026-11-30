@@ -413,6 +413,14 @@ internal static class FrogMotion
         return -1f;
     }
 
+    /// <summary>Model of the first frog whose leap is playing (self-test camera), or null.</summary>
+    public static Transform? PlayingVisual()
+    {
+        foreach (var f in Frogs.Values)
+            if (f.Playing && f.Visual != null && !f.Visual.WasCollected) return f.Visual;
+        return null;
+    }
+
     public static bool AnyLeap()
     {
         foreach (var f in Frogs.Values) if (f.Playing || f.Pending) return true;

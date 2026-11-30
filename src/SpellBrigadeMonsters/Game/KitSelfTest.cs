@@ -313,13 +313,14 @@ internal static class KitSelfTest
     private static void Follow(Transform t, float distance) => Api?.GetMethod("CloseUpFollow")?.Invoke(null, new object[] { t, distance });
     private static void CloseUpOff() => Api?.GetMethod("CloseUpOff")?.Invoke(null, null);
 
-    private static Transform? Newest(MonsterDef def, Vector3 near)
+    private static Transform? Newest(MonsterDef def, Vector3 near, System.Collections.Generic.HashSet<IntPtr>? before = null)
     {
         Transform? best = null;
         float bd = float.MaxValue;
         foreach (var e in UnityEngine.Object.FindObjectsOfType<Enemy>())
         {
             if (e == null || (int)e.enemyType != def.EnemyType) continue;
+            if (before != null && before.Contains(e.Pointer)) continue; // one spawned earlier (or a pooled leftover)
             float d = (e.transform.position - near).sqrMagnitude;
             if (d < bd)
             {
@@ -329,6 +330,55 @@ internal static class KitSelfTest
         }
 
         return best;
+    }
+
+    private static System.Collections.Generic.HashSet<IntPtr> Existing()
+    {
+        var set = new System.Collections.Generic.HashSet<IntPtr>();
+        foreach (var e in UnityEngine.Object.FindObjectsOfType<Enemy>()) if (e != null) set.Add(e.Pointer);
+        return set;
+    }
+
+    private const float CloseDistance = 5f; // the game camera sits ~15-20 m out: about a third of it
+
+    /// <summary>A spawn yaw (from the player) with open ground: on the NavMesh, nothing solid around the spot, and
+    /// nothing between the spot and where the close-up camera will be (it looks along the game camera's angle).</summary>
+    private static float OpenYaw(Vector3 me, float preferred, float distance)
+    {
+        var cam = Camera.main;
+        var back = cam != null ? -cam.transform.forward : new Vector3(0f, 0.8f, -0.6f);
+        for (int i = 0; i < 12; i++)
+        {
+            float yaw = preferred + (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2) * 30f;
+            var p = Around(me, yaw, distance);
+            if (!NavMesh.SamplePosition(p, out var hit, 1f, NavMesh.AllAreas)) continue;
+            p = hit.position;
+            if (Physics.CheckSphere(p + Vector3.up * 1.6f, 1.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            if (Physics.Raycast(p + Vector3.up * 0.6f, back, CloseDistance + 2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            if (i > 0) Mark($"showcase: spot at {preferred:0} deg is blocked, using {yaw:0} deg");
+            return yaw;
+        }
+
+        Mark($"showcase: no open spot found around {preferred:0} deg");
+        return preferred;
+    }
+
+    /// <summary>Capture only with the subject in the middle half of the frame; say where it was either way.</summary>
+    private static void FramedCapture(string label, Vector3? subject)
+    {
+        var cam = Camera.main;
+        if (subject != null && cam != null)
+        {
+            var v = cam.WorldToViewportPoint(subject.Value);
+            bool inMiddle = v.z > 0f && v.x > 0.25f && v.x < 0.75f && v.y > 0.25f && v.y < 0.75f;
+            Check(inMiddle, $"{label}: subject in the middle of the frame (viewport {v.x:0.00}, {v.y:0.00}, {v.z:0.0} m)");
+        }
+        else
+        {
+            Check(false, $"{label}: subject found to frame");
+        }
+
+        Capture(label);
     }
 
     private static Vector3 Around(Vector3 at, float yaw, float distance) => at + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * distance;
@@ -344,56 +394,64 @@ internal static class KitSelfTest
         }
 
         Quiet(true);
+        Vector3? At(Transform? t) => t != null && !t.WasCollected ? t.position + Vector3.up * 0.5f : null;
 
         // Shellsnail: walks across open ground, slime behind it
         int cleared = ClearEnemies();
         yield return 0.5f;
-        SpawnTough(me.position, (Monsters.Shellsnail, 90f, 10f));
+        float yaw = OpenYaw(me.position, 90f, 10f);
+        var before = Existing();
+        SpawnTough(me.position, (Monsters.Shellsnail, yaw, 10f));
         yield return 0.3f;
-        var snail = Newest(Monsters.Shellsnail, Around(me.position, 90f, 10f));
+        var snail = Newest(Monsters.Shellsnail, Around(me.position, yaw, 10f), before);
         if (snail != null)
         {
-            Follow(snail, 8f);
+            Follow(snail, CloseDistance);
             yield return 2.5f;
-            Capture("closeup-snail-walking");
+            FramedCapture("closeup-snail-walking", At(snail));
             yield return 2f;
-            Capture("closeup-snail-trail-fading");
+            FramedCapture("closeup-snail-trail-fading", At(snail));
         }
+        else Check(false, "showcase: the new Shellsnail was found");
 
         // Spine Urchin: recoil puff and a fan of spines
         ClearEnemies();
         yield return 0.5f;
-        SpawnTough(me.position, (Monsters.Urchin, 200f, 7f));
+        yaw = OpenYaw(me.position, 200f, 7f);
+        before = Existing();
+        SpawnTough(me.position, (Monsters.Urchin, yaw, 7f));
         yield return 0.3f;
-        var urchin = Newest(Monsters.Urchin, Around(me.position, 200f, 7f));
+        var urchin = Newest(Monsters.Urchin, Around(me.position, yaw, 7f), before);
         if (urchin != null)
         {
-            Follow(urchin, 8f);
+            Follow(urchin, CloseDistance + 1f);
             float until = Time.realtimeSinceStartup + 8f;
             int w0 = UrchinSpines.WindUps;
             yield return (Func<bool>)(() => UrchinSpines.WindUps > w0 || Time.realtimeSinceStartup > until);
-            yield return 0.3f;
-            Capture("closeup-urchin-recoil");
-            int f0 = UrchinSpines.Fired;
-            yield return (Func<bool>)(() => UrchinSpines.Fired > f0 || Time.realtimeSinceStartup > until);
-            yield return 0.25f;
-            Capture("closeup-urchin-spines");
+            yield return 0.05f;
+            FramedCapture("closeup-urchin-recoil", At(urchin));
+            yield return 0.2f;
+            FramedCapture("closeup-urchin-spines", At(urchin));
         }
+        else Check(false, "showcase: the new Spine Urchin was found");
 
-        // Leapling: one pack leaps at the player; the camera watches the player, where they land
+        // Leapling: one pack leaps at the player; the camera rides with the leaping frog
         ClearEnemies();
         yield return 0.5f;
-        Follow(me, 9f);
-        SpawnTough(me.position, (Monsters.Leapling, 330f, 9f));
+        yaw = OpenYaw(me.position, 330f, 9f);
+        SpawnTough(me.position, (Monsters.Leapling, yaw, 9f));
         yield return 0.3f;
         HopDriver.LeapSoon();
         int begun = FrogMotion.LeapsBegun;
         float leapUntil = Time.realtimeSinceStartup + 6f;
         yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun || Time.realtimeSinceStartup > leapUntil);
+        var leaper = FrogMotion.PlayingVisual();
+        if (leaper != null) Follow(leaper, CloseDistance + 1f);
+        else Check(false, "showcase: a leaping frog was found");
         foreach (var (phase, label) in new[] { (0.25f, "closeup-leap-crouch"), (0.62f, "closeup-leap-air"), (0.86f, "closeup-leap-touch-down") })
         {
             yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f || Time.realtimeSinceStartup > leapUntil);
-            Capture(label);
+            FramedCapture(label, At(leaper));
         }
 
         HopDriver.TestHold = true;
@@ -401,28 +459,42 @@ internal static class KitSelfTest
         // Sporecap: walks, then dies into its cloud (spells back on for the kill)
         ClearEnemies();
         yield return 0.5f;
-        SpawnTough(me.position, (Monsters.Sporecap, 140f, 6f));
+        yaw = OpenYaw(me.position, 140f, 6f);
+        before = Existing();
+        SpawnTough(me.position, (Monsters.Sporecap, yaw, 6f));
         yield return 0.3f;
-        var cap = Newest(Monsters.Sporecap, Around(me.position, 140f, 6f));
+        var cap = Newest(Monsters.Sporecap, Around(me.position, yaw, 6f), before);
         if (cap != null)
         {
-            Follow(cap, 7f);
+            Follow(cap, CloseDistance);
             yield return 1.2f;
-            Capture("closeup-sporecap-walking");
+            FramedCapture("closeup-sporecap-walking", At(cap));
         }
+        else Check(false, "showcase: the new Sporecap was found");
 
+        // the kill: a normal Sporecap next to the player, spells on; the camera holds on the spot it dies at
         ClearEnemies();
-        Follow(me, 9f);
+        yaw = OpenYaw(me.position, 60f, 3f);
+        before = Existing();
+        SpawnAt(Monsters.Sporecap, me.position, yaw, 3f);
+        yield return 0.3f;
+        var victim = Newest(Monsters.Sporecap, Around(me.position, yaw, 3f), before);
+        if (victim != null) Follow(victim, CloseDistance + 3f);
         int b0 = SporeCloud.Bursts;
-        SpawnAt(Monsters.Sporecap, me.position, 60f, 3f);
+        Vector3 lastSeen = Around(me.position, yaw, 3f);
         Quiet(false);
         float cloudUntil = Time.realtimeSinceStartup + 12f;
-        yield return (Func<bool>)(() => SporeCloud.Bursts > b0 || Time.realtimeSinceStartup > cloudUntil);
+        yield return (Func<bool>)(() =>
+        {
+            if (victim != null && !victim.WasCollected && victim.gameObject.activeInHierarchy) lastSeen = victim.position;
+            return SporeCloud.Bursts > b0 || Time.realtimeSinceStartup > cloudUntil;
+        });
         Quiet(true);
+        Api?.GetMethod("CloseUp")?.Invoke(null, new object[] { lastSeen, CloseDistance + 3f });
         yield return 0.2f;
-        Capture("closeup-spore-burst");
+        FramedCapture("closeup-spore-burst", lastSeen);
         yield return 1f;
-        Capture("closeup-spore-cloud");
+        FramedCapture("closeup-spore-cloud", lastSeen);
         CloseUpOff();
         Quiet(false);
         HopDriver.TestHold = false;
