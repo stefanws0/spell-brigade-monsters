@@ -257,12 +257,14 @@ internal static class KitSelfTest
                 yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun || Time.realtimeSinceStartup > until);
                 var vis = FrogMotion.PlayingVisual();
                 var hc = vis != null ? vis.GetComponentInParent<EnemyHealthContainer>() : null;
-                int before = FrogMotion.LiveWarnings();
+                // only this frog's own warnings count: its pack mates may start their own leaps meanwhile (round 28)
+                int before = FrogMotion.WarningsOf(vis);
                 if (hc != null) hc.HealthDepleted(false);
                 yield return 0.25f;
-                Mark($"leap kill: a leaping frog was killed; warnings before {before}, after {FrogMotion.LiveWarnings()}, cleared {FrogMotion.WarningsCleared}");
+                int after = FrogMotion.WarningsOf(vis);
+                Mark($"leap kill: a leaping frog was killed; its warnings before {before}, after {after}; all frogs' warnings now {FrogMotion.LiveWarnings()}, cleared {FrogMotion.WarningsCleared}");
                 Check(hc != null && before > 0, $"a leaping frog was found and killed ({before} warnings up)");
-                Check(FrogMotion.LiveWarnings() == 0, $"its landing warning is gone once it dies ({FrogMotion.LiveWarnings()} left)");
+                Check(after <= 0, $"its landing warning is gone once it dies ({after} left)");
             }
         }
 
@@ -356,7 +358,9 @@ internal static class KitSelfTest
 
         Quiet(false);
         int splitN = UrchinSpines.Splits - splits0, droppedN = UrchinSpines.Dropped - dropped0;
-        Check(splitN >= 2 && splitN >= droppedN, $"most cluster spikes split before they hit anything ({splitN} split, {droppedN} stopped first)");
+        // spikes are legitimately stopped by the player's spells (dark energy zones, summons) and by the crowd from the
+        // earlier steps (round 28: 5 of 8, all real hits); the bug this guards against was 1 in 20 splitting
+        Check(splitN >= 2 && splitN * 2 >= droppedN, $"cluster spikes split in flight ({splitN} split, {droppedN} stopped first by hits)");
         int fired = UrchinSpines.Fired - fired0;
         Mark($"urchin: {fired} projectiles set up, {UrchinSpines.Splits - splits0} split(s) into {UrchinSpines.Shards - shards0} shards, last aim error {UrchinSpines.LastAimError:0.0} deg");
         Check(UrchinSpines.Splits > splits0, $"the cluster spike splits in flight ({UrchinSpines.Splits - splits0} splits)");
@@ -559,13 +563,17 @@ internal static class KitSelfTest
             FramedCapture("closeup-urchin-recoil", At(urchin), urchin);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
             yield return 0.2f;
+            // Quiet: the player's dark energy zone destroys enemy projectiles (round 28: the one spike in the window
+            // was stopped by it); wait over several volleys for a split
+            Quiet(true);
             int sp0 = UrchinSpines.Splits;
-            float splitUntil = Time.realtimeSinceStartup + 3f;
+            float splitUntil = Time.realtimeSinceStartup + 7f;
             yield return (Func<bool>)(() => UrchinSpines.Splits > sp0 || Time.realtimeSinceStartup > splitUntil);
             yield return 0.1f;
             Check(UrchinSpines.InFlight() >= ModConfig.UrchinShards.Value, $"closeup-urchin-split: shards in flight ({UrchinSpines.InFlight()})");
             FramedCapture("closeup-urchin-split", At(urchin), urchin);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
+            Quiet(false);
         }
         else Check(false, "showcase: the new Spine Urchin was found");
 

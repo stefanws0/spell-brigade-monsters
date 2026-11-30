@@ -475,6 +475,21 @@ internal static class FrogMotion
     public static int WarningsCleared { get; private set; }
     public static int Aborted { get; private set; }
 
+    /// <summary>Self-test: live landing warnings / shadows of the frog whose leap model is `leapVisual`.</summary>
+    public static int WarningsOf(Transform? leapVisual)
+    {
+        if (leapVisual == null) return -1;
+        foreach (var f in Frogs.Values)
+        {
+            if (f.LeapVisual == null || f.LeapVisual.WasCollected || f.LeapVisual.Pointer != leapVisual.Pointer) continue;
+            int n = 0;
+            foreach (var go in f.Warnings) if (go != null && !go.WasCollected) n++;
+            return n;
+        }
+
+        return 0; // despawned: nothing of it is left in our lists (Reset cleared them)
+    }
+
     /// <summary>Self-test: landing warnings / shadows still alive, over all frogs.</summary>
     public static int LiveWarnings()
     {
