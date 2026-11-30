@@ -364,9 +364,19 @@ internal static class KitSelfTest
     }
 
     /// <summary>Capture only with the subject in the middle half of the frame; say where it was either way.</summary>
-    private static void FramedCapture(string label, Vector3? subject)
+    private static void FramedCapture(string label, Vector3? subject, Transform? body = null)
     {
         var cam = Camera.main;
+        if (body != null)
+        {
+            // the thing itself must be there and drawn, not only its last position
+            bool alive = !body.WasCollected && body.gameObject.activeInHierarchy;
+            int drawn = 0;
+            if (alive)
+                foreach (var r in body.GetComponentsInChildren<Renderer>())
+                    if (r.enabled && r.isVisible) drawn++;
+            Check(alive && drawn > 0, $"{label}: the subject is alive and drawn ({(alive ? "active" : "gone")}, {drawn} renderer(s) on screen)");
+        }
         if (subject != null && cam != null)
         {
             var v = cam.WorldToViewportPoint(subject.Value);
@@ -408,10 +418,10 @@ internal static class KitSelfTest
         {
             Follow(snail, CloseDistance);
             yield return 2.5f;
-            FramedCapture("closeup-snail-walking", At(snail));
+            FramedCapture("closeup-snail-walking", At(snail), snail);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
             yield return 2f;
-            FramedCapture("closeup-snail-trail-fading", At(snail));
+            FramedCapture("closeup-snail-trail-fading", At(snail), snail);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
         else Check(false, "showcase: the new Shellsnail was found");
@@ -431,10 +441,11 @@ internal static class KitSelfTest
             int w0 = UrchinSpines.WindUps;
             yield return (Func<bool>)(() => UrchinSpines.WindUps > w0 || Time.realtimeSinceStartup > until);
             yield return 0.05f;
-            FramedCapture("closeup-urchin-recoil", At(urchin));
+            FramedCapture("closeup-urchin-recoil", At(urchin), urchin);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
             yield return 0.2f;
-            FramedCapture("closeup-urchin-spines", At(urchin));
+            Check(UrchinSpines.InFlight() > 0, $"closeup-urchin-spines: spines in flight ({UrchinSpines.InFlight()})");
+            FramedCapture("closeup-urchin-spines", At(urchin), urchin);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
         else Check(false, "showcase: the new Spine Urchin was found");
@@ -455,7 +466,7 @@ internal static class KitSelfTest
         foreach (var (phase, label) in new[] { (0.25f, "closeup-leap-crouch"), (0.62f, "closeup-leap-air"), (0.86f, "closeup-leap-touch-down") })
         {
             yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f || Time.realtimeSinceStartup > leapUntil);
-            FramedCapture(label, At(leaper));
+            FramedCapture(label, At(leaper), leaper);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
 
@@ -473,7 +484,7 @@ internal static class KitSelfTest
         {
             Follow(cap, CloseDistance);
             yield return 1.2f;
-            FramedCapture("closeup-sporecap-walking", At(cap));
+            FramedCapture("closeup-sporecap-walking", At(cap), cap);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
         else Check(false, "showcase: the new Sporecap was found");
@@ -501,6 +512,10 @@ internal static class KitSelfTest
         FramedCapture("closeup-spore-burst", lastSeen);
         yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         yield return 1f;
+        int clouds = 0;
+        foreach (var z in UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>())
+            if (z != null && z.gameObject.name.StartsWith(SporeCloud.Name) && (z.transform.position - lastSeen).sqrMagnitude < 9f) clouds++;
+        Check(clouds > 0, $"closeup-spore-cloud: a spore cloud is out at the filmed spot ({clouds})");
         FramedCapture("closeup-spore-cloud", lastSeen);
         yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         CloseUpOff();

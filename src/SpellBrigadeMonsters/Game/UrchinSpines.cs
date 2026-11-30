@@ -125,9 +125,9 @@ internal static class UrchinSpines
         if (mat == null) return;
         var tr = vis.AddComponent<TrailRenderer>();
         tr.sharedMaterial = mat;
-        tr.time = 0.22f;
+        tr.time = 0.3f;
         tr.minVertexDistance = 0.05f;
-        tr.widthMultiplier = 0.16f;
+        tr.widthMultiplier = 0.28f;
         tr.startColor = new Color(1f, 0.45f, 0.75f, 0.9f);
         tr.endColor = new Color(0.9f, 0.3f, 0.7f, 0f);
         tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -140,7 +140,7 @@ internal static class UrchinSpines
     {
         if (_mesh != null) return _mesh;
         const int sides = 6;
-        const float length = 0.65f, radius = 0.08f, back = -0.28f;
+        const float length = 0.9f, radius = 0.11f, back = -0.38f;
         var verts = new Vector3[sides * 2 + 2];
         var uvs = new Vector2[verts.Length];
         var tris = new int[sides * 6];

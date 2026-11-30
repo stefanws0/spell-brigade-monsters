@@ -16,4 +16,5 @@
 - Fixed: the Sporecap burst ring and cloud edge never showed (round 11, 0 bursts). They are now placed when a new spore cloud appears, found by its name, instead of from a hook that never ran.
 - Self-test 760: picks open spawn spots (no walls, nothing between the monster and the camera), films only newly spawned monsters, rides with the leaping frog, holds on the spot a Sporecap dies at, closes in to 5-8 m, and checks the subject is in the middle half of each frame.
 - Self-test 760: waits a moment after each capture, so the shot is taken before the next clear or camera change (round 13 shots showed the empty spot after the monster was cleared).
+- Urchin spines are bigger (0.9 m, thicker) with a wider, longer glowing streak. Self-test 760 now checks the monster is alive and drawn at capture time, that spines are in flight, and that the cloud is out at the filmed spot.
 - Config per monster: on/off, spawn share, first wave, health/damage/speed/XP multipliers, visual scale (Shellsnail defaults to 0.75, about a Snipjaw's bulk); Leapling pack size; debug spawn hotkey.
