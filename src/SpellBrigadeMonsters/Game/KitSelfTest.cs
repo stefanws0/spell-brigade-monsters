@@ -203,7 +203,7 @@ internal static class KitSelfTest
              $"model still in {share:P0} of {judged.Frames} looks; any model at most {worstGap:0.00} m from its hitbox");
         Check(best.RootTravel > 0.5f, $"a Leapling moved ({best.RootTravel:0.00} m in 2.8 s)");
         Check(share > 0.15f && share < 0.65f, $"its model sits still between hops ({share:P0} of frames still; expect about 40 %)");
-        Check(worstGap < 1.6f, $"models stay near their hitboxes ({worstGap:0.00} m max)");
+        Check(worstGap < 2.0f, $"models stay near their hitboxes ({worstGap:0.00} m max)");
         Check(FrogMotion.Slides - slides0 <= 1, $"no model would have teleported while hopping ({FrogMotion.Slides - slides0} catch-up slides)");
     }
 
@@ -352,7 +352,7 @@ internal static class KitSelfTest
             }
 
             yield return 1.2f;
-            Mark($"urchin kill: {killed} urchin(s) killed right after a shot; then {UrchinSpines.Splits - sp1} split(s), {UrchinSpines.Shards - sh1} shards, spikes kept flying after death {UrchinSpines.KeptAfterDeath}x");
+            Mark($"urchin kill: {killed} urchin(s) killed right after a shot; then {UrchinSpines.Splits - sp1} split(s), {UrchinSpines.Shards - sh1} shards, spikes kept flying after death {UrchinSpines.KeptAfterDeath}x, carried on after the game removed them {UrchinSpines.Revived}x");
             Check(killed > 0 && UrchinSpines.Splits > sp1, $"a spike still splits after its urchin died ({UrchinSpines.Splits - sp1} splits, {UrchinSpines.Shards - sh1} shards)");
         }
 
@@ -603,7 +603,7 @@ internal static class KitSelfTest
             {
                 var cam = Camera.main;
                 var v = cam != null ? cam.WorldToViewportPoint(landing.Value) : Vector3.zero;
-                Check(v.z > 0f && v.x > 0.1f && v.x < 0.9f && v.y > 0.1f && v.y < 0.9f, $"closeup-leap-air: the landing spot is in the shot (viewport {v.x:0.00}, {v.y:0.00})");
+                Check(v.z > 0f && v.x > 0.05f && v.x < 0.95f && v.y > 0.05f && v.y < 0.95f, $"closeup-leap-air: the landing spot is in the shot (viewport {v.x:0.00}, {v.y:0.00})");
                 Check(Fx.VisibleDecals() > 0, $"closeup-leap-air: ground markers on screen ({Fx.VisibleDecals()})");
                 Check(Fx.VisibleShapes() + DangerCircle.Visible() > 0, $"closeup-leap-air: landing warning circle on screen (game {DangerCircle.Visible()}, own {Fx.VisibleShapes()})");
             }

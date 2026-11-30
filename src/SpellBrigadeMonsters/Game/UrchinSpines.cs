@@ -57,6 +57,7 @@ internal static class UrchinSpines
 
         ModLog.Info($"Urchin: the Spitter's projectile: {MonsterFactory.Describe(blob.transform)}");
         var spine = MakeSpine(blob, holder, SpineName, SpineVisualName, 0.81f); // Stefan 30 Nov: 10 % smaller than 0.9
+        _spinePrefab = spine;
         _shardPrefab = MakeSpine(blob, holder, ShardName, ShardVisualName, 0.5f);
         spawner.projectilePrefab = spine;
         ModLog.Info($"Urchin: cluster spike and shard projectiles ready (material shader {SpineMaterial(null)?.shader?.name ?? "none"}).");
@@ -119,7 +120,7 @@ internal static class UrchinSpines
 
     public const string ShardName = "Urchin_SpineShard";
     public const string ShardVisualName = "Urchin_ShardVisual";
-    private static GameObject? _shardPrefab;
+    private static GameObject? _shardPrefab, _spinePrefab;
     private static EnemyProjectileConfig? _shardConfig;
 
     /// <summary>A copy of the Spitter's projectile with its blob looks hidden and a spine visual (scaled) instead.</summary>
@@ -160,6 +161,79 @@ internal static class UrchinSpines
         public float Born;
         public Vector3 Start;
         public IntPtr Destroy0; // the destroy coroutine it already had when set up (a pooled projectile keeps an old one)
+        public HealthContainer? Owner;        // its urchin, as it was when it shot
+        public EnemyProjectileConfig? Config; // its own speed / life / damage
+        public EnemyDifficultyParameters? Diff;
+        public int OwnerId;
+        public Vector3 LastPos;
+        public IntPtr Ptr;
+    }
+
+    private static bool OwnerDead(HealthContainer? hc) =>
+        hc == null || hc.WasCollected || !hc.gameObject.activeInHierarchy || hc.CurrentHealth <= 0f;
+
+    /// <summary>
+    /// A living enemy whose health and dark handler can stand in as a projectile's owner once its urchin is gone (the
+    /// game's projectile code reads its owner every frame; round 22 threw thousands of times without one).
+    /// </summary>
+    private static (HealthContainer hc, DarkEffectHandler dark)? StandIn()
+    {
+        foreach (var sp in UnityEngine.Object.FindObjectsOfType<EnemyProjectileSpawner>())
+        {
+            if (sp == null || sp.darkEffectHandler == null) continue;
+            var hc = sp.GetComponent<HealthContainer>();
+            if (!OwnerDead(hc)) return (hc!, sp.darkEffectHandler);
+        }
+
+        foreach (var hc in UnityEngine.Object.FindObjectsOfType<EnemyHealthContainer>())
+        {
+            if (OwnerDead(hc)) continue;
+            var dark = hc.GetComponent<DarkEffectHandler>() ?? hc.GetComponentInChildren<DarkEffectHandler>();
+            if (dark != null) return (hc, dark);
+        }
+
+        return null;
+    }
+
+    public static int Revived { get; private set; }
+    private static Flight? _reviving;
+
+    /// <summary>
+    /// Its urchin died and the game took the spike with it (round 29/32: destroyed 0.1 s after the kill, Stefan: "the
+    /// projectile shouldn't disappear when the mob dies"): a new spike carries on from where it was, same way, same
+    /// split time, owned by a living stand-in.
+    /// </summary>
+    private static bool Revive(Flight f)
+    {
+        if (_spinePrefab == null || f.Config == null || f.Diff == null) return false;
+        var standIn = StandIn();
+        if (standIn == null) return false;
+        var (hc, dark) = standIn.Value;
+        var go = UnityEngine.Object.Instantiate(_spinePrefab, f.LastPos, Quaternion.LookRotation(f.Dir, Vector3.up));
+        go.name = SpineName;
+        go.SetActive(true);
+        var p = go.GetComponent<EnemyProjectile>();
+        if (p == null)
+        {
+            UnityEngine.Object.Destroy(go);
+            return false;
+        }
+
+        _reviving = f;
+        try
+        {
+            p.Construct(f.Diff);
+            p.Setup(f.Config, f.Dir, hc, dark, f.OwnerId);
+        }
+        finally
+        {
+            _reviving = null;
+        }
+
+        Live.Add((go, Time.time + f.Config.lifeTime + 1f));
+        Revived++;
+        if (Revived <= 2) ModLog.Info($"Urchin: its urchin died and the game removed the spike; it carries on (owner now {hc.name}).");
+        return true;
     }
 
     private static IntPtr DestroyPtr(EnemyProjectile p) => p.destroyCoroutine != null ? p.destroyCoroutine.Pointer : IntPtr.Zero;
@@ -200,6 +274,16 @@ internal static class UrchinSpines
             try
             {
                 if (f.P != null && !f.P.WasCollected && now - f.Born < 0.1f) f.Destroy0 = DestroyPtr(f.P); // a life timer started just after set-up
+                bool lost = f.P == null || f.P.WasCollected || !f.P.gameObject.activeInHierarchy;
+                if (!lost) f.LastPos = f.P!.transform.position;
+                else if (!Hit.Contains(f.Ptr) && OwnerDead(f.Owner) && now - f.Born < after)
+                {
+                    Flights.RemoveAt(i);
+                    Hit.Remove(f.Ptr);
+                    if (!Revive(f)) Dropped++;
+                    continue;
+                }
+
                 if (f.P == null || f.P.WasCollected || !f.P.gameObject.activeInHierarchy || (DestroyPtr(f.P) != IntPtr.Zero && DestroyPtr(f.P) != f.Destroy0))
                 {
                     Flights.RemoveAt(i); // it hit something (or ran out) before splitting
@@ -247,13 +331,24 @@ internal static class UrchinSpines
         // destroyed, so its parts are still there to hand to the shards; only a destroyed one (scene change) is not
         var spawner = owner != null && !owner.WasCollected ? owner.GetComponent<EnemyProjectileSpawner>() : null;
         var dark = spawner != null && !spawner.WasCollected ? spawner.darkEffectHandler : null;
+        if (OwnerDead(owner) || dark == null)
+        {
+            // its urchin is dead: the shards get a living stand-in owner (see StandIn)
+            var standIn = StandIn();
+            if (standIn != null)
+            {
+                owner = standIn.Value.hc;
+                dark = standIn.Value.dark;
+                spawner ??= owner.GetComponent<EnemyProjectileSpawner>();
+            }
+        }
         var diff = f.P.enemyDifficultyParameters;
         Allow.Add(f.P.Pointer);
         f.P.StartFastDestroy();
         Splits++;
         // the urchin object is destroyed: the game's projectile code needs its owner every frame (round 22: shards
         // without one threw in EnemyProjectile.Update thousands of times), so the spike just pops
-        if (spawner == null || dark == null || dark.WasCollected || diff == null)
+        if (owner == null || owner.WasCollected || dark == null || dark.WasCollected || diff == null)
         {
             ModLog.InfoOnce("urchin-split-orphan", "Urchin: a cluster spike outlived its urchin; it pops without shards.");
             return;
@@ -406,7 +501,8 @@ internal static class UrchinSpines
             LastAimError = Vector3.Angle(vis.forward, d);
             if (vis.name == SpineVisualName)
             {
-                Recoil(__instance.transform.position);
+                var rv = _reviving;
+                if (rv == null) Recoil(__instance.transform.position);
                 // round 24: only 1 of 26 spikes split. A projectile already carries a destroy coroutine when set up
                 // (its life timer, or a stale one from the pool), so "has a destroy coroutine" did not mean "hit
                 // something": only a new one does
@@ -418,7 +514,13 @@ internal static class UrchinSpines
                     ModLog.Info($"Urchin: a new cluster spike {(d0 != IntPtr.Zero ? "already has" : "has no")} destroy coroutine when set up.");
                 }
 
-                Flights.Add(new Flight { P = __instance, Vis = vis, Dir = d.normalized, Born = Time.time, Destroy0 = d0, Start = __instance.transform.position });
+                Flights.Add(new Flight
+                {
+                    P = __instance, Vis = vis, Dir = d.normalized, Born = rv != null ? rv.Born : Time.time, Destroy0 = d0,
+                    Start = rv != null ? rv.Start : __instance.transform.position, Owner = rv != null ? rv.Owner : __instance.healthContainer,
+                    Config = config, Diff = __instance.enemyDifficultyParameters, OwnerId = __instance.OwnerId,
+                    LastPos = __instance.transform.position, Ptr = __instance.Pointer,
+                });
             }
         }
         catch (Exception ex)

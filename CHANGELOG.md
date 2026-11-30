@@ -38,3 +38,4 @@
 - Urchin cluster spike 10 % smaller (0.81). Shards get their own material with a stronger golden glow from the tip so they read like the big spike; emission keyword enabled on both.
 - Self-test 720: kills a frog during its leap and checks its warning is gone.
 - Urchin spikes and shards keep flying (and the spike still splits) after their urchin dies: the game's destroy calls are skipped for our projectiles while they have life left, have not hit anything, and their urchin is dead. Self-test 740 kills the urchin right after a shot and checks the spike still splits.
+- Cluster spike whose urchin died: if the game removes it, a new spike carries on from where it was (same direction and split time), owned by a living stand-in enemy; its shards also get a stand-in owner. Spikes no longer vanish with their urchin.
