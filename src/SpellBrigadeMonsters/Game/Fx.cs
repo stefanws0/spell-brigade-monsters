@@ -160,6 +160,34 @@ internal static class Fx
     // that shader variant). Sprites do render (Loot Beams' beams are SpriteRenderers on the default sprite material),
     // so decals are sprites lying flat, tinted through SpriteRenderer.color.
     private static readonly Dictionary<string, Sprite> Sprites = new();
+    private static Material? _particleBase;
+    private static readonly Dictionary<string, Material> DecalMats = new();
+
+    /// <summary>Called with a game particle material: decals are drawn with copies of it (our texture on it).</summary>
+    public static void UseParticleMaterial(Material m)
+    {
+        if (_particleBase != null) return;
+        _particleBase = m;
+        ModLog.Info($"Effects: ground markers use copies of the game's '{m.name}' ({m.shader?.name}).");
+    }
+
+    private static Material? DecalMaterial(Texture2D tex)
+    {
+        if (_particleBase == null) return null;
+        if (DecalMats.TryGetValue(tex.name, out var m) && m != null && !m.WasCollected) return m;
+        m = new Material(_particleBase) { name = "SBM_Decal_" + tex.name, hideFlags = HideFlags.HideAndDontSave };
+        foreach (var prop in new[] { "_BaseMap", "_MainTex" })
+            if (m.HasProperty(prop)) m.SetTexture(prop, tex);
+        foreach (var prop in new[] { "_BaseColor", "_Color" })
+            if (m.HasProperty(prop)) m.SetColor(prop, Color.white);
+        if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+        m.DisableKeyword("_EMISSION");
+        if (m.HasProperty("_SoftParticlesEnabled")) m.SetFloat("_SoftParticlesEnabled", 0f);
+        m.DisableKeyword("_SOFTPARTICLES_ON");
+        if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
+        DecalMats[tex.name] = m;
+        return m;
+    }
     private static Material? _spriteMat;
 
     private static Sprite SpriteOf(Texture2D tex)
@@ -197,6 +225,8 @@ internal static class Fx
         go.transform.localScale = new Vector3(size0, size0, 1f);
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = SpriteOf(tex);
+        var dm = DecalMaterial(tex);
+        if (dm != null) sr.sharedMaterial = dm;
         sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         sr.receiveShadows = false;
         sr.color = new Color(color.r, color.g, color.b, 0f);
@@ -262,7 +292,9 @@ internal static class Fx
         var blue = Sprite("SBM_Probe_DdolMonsterLayer", at + new Vector3(0f, Lift, 2.2f), Quaternion.Euler(90f, 0f, 0f), new Color(0.2f, 0.4f, 1f, 1f));
         blue.transform.SetParent(_root.transform, true);
         if (Layer >= 0) blue.layer = Layer;
-        Sprite("SBM_Probe_SceneDefault", at + new Vector3(0f, Lift, -2.2f), Quaternion.Euler(90f, 0f, 0f), new Color(1f, 1f, 0.1f, 1f));
+        var yellow = Sprite("SBM_Probe_ParticleMat", at + new Vector3(0f, Lift, -2.2f), Quaternion.Euler(90f, 0f, 0f), new Color(1f, 1f, 0.1f, 1f));
+        var pm = DecalMaterial(RingTex);
+        if (pm != null) yellow.GetComponent<SpriteRenderer>().sharedMaterial = pm;
         var cam = Camera.main;
         sb.Append($"camera culling mask {(cam != null ? cam.cullingMask : 0):X8}, monster layer {Layer}; ");
         foreach (var o in objs)

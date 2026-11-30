@@ -505,12 +505,23 @@ internal static class KitSelfTest
         float leapUntil = Time.realtimeSinceStartup + 6f;
         yield return (Func<bool>)(() => FrogMotion.LeapsBegun > begun || Time.realtimeSinceStartup > leapUntil);
         var leaper = FrogMotion.PlayingVisual();
-        if (leaper != null) Follow(leaper, CloseDistance + 1f);
+        var landing = FrogMotion.PlayingTarget();
+        // hold the camera on the middle of the leap, a little further out: the frog in the air and the landing ring
+        // (on the player) are both in the shot
+        Vector3? mid = leaper != null && landing != null ? (leaper.position + landing.Value) * 0.5f : null;
+        if (mid != null) Api?.GetMethod("CloseUp")?.Invoke(null, new object[] { mid.Value, CloseDistance + 3f });
         else Check(false, "showcase: a leaping frog was found");
         foreach (var (phase, label) in new[] { (0.25f, "closeup-leap-crouch"), (0.62f, "closeup-leap-air"), (0.86f, "closeup-leap-touch-down") })
         {
             yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f || Time.realtimeSinceStartup > leapUntil);
-            FramedCapture(label, At(leaper), leaper);
+            FramedCapture(label, mid, leaper);
+            if (label == "closeup-leap-air" && landing != null)
+            {
+                var cam = Camera.main;
+                var v = cam != null ? cam.WorldToViewportPoint(landing.Value) : Vector3.zero;
+                Check(v.z > 0f && v.x > 0.1f && v.x < 0.9f && v.y > 0.1f && v.y < 0.9f, $"closeup-leap-air: the landing spot is in the shot (viewport {v.x:0.00}, {v.y:0.00})");
+                Check(Fx.VisibleDecals() > 0, $"closeup-leap-air: ground markers on screen ({Fx.VisibleDecals()})");
+            }
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }
 

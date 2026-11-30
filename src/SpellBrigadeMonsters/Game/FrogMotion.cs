@@ -421,6 +421,14 @@ internal static class FrogMotion
         return null;
     }
 
+    /// <summary>Landing spot of the first frog whose leap is playing (self-test camera).</summary>
+    public static Vector3? PlayingTarget()
+    {
+        foreach (var f in Frogs.Values)
+            if (f.Playing) return f.To;
+        return null;
+    }
+
     public static bool AnyLeap()
     {
         foreach (var f in Frogs.Values) if (f.Playing || f.Pending) return true;

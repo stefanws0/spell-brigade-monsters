@@ -69,6 +69,14 @@ internal static class SporeCloud
             }
         }
 
+        // the game's own particle material (URP Particles/Unlit, renders in this build, takes vertex colour): the base
+        // for our ground markers, which come out dark on the default sprite material (round 23)
+        foreach (var r in cloud.GetComponentsInChildren<ParticleSystemRenderer>(true))
+        {
+            var m0 = r.sharedMaterial;
+            if (m0 != null && m0.shader != null && m0.shader.name.Contains("Particles")) { Fx.UseParticleMaterial(m0); break; }
+        }
+
         foreach (var r in copy.GetComponentsInChildren<Renderer>(true))
         {
             var shared = r.sharedMaterials;
