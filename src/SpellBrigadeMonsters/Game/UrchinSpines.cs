@@ -196,6 +196,8 @@ internal static class UrchinSpines
     }
 
     public static int Revived { get; private set; }
+    /// <summary>Self-test: log every stop and hit while set.</summary>
+    public static bool Verbose;
     private static Flight? _reviving;
 
     /// <summary>
@@ -288,7 +290,7 @@ internal static class UrchinSpines
                 {
                     Flights.RemoveAt(i); // it hit something (or ran out) before splitting
                     Dropped++;
-                    if (Dropped <= 8)
+                    if (Dropped <= 8 || Verbose)
                     {
                         // round 26: 5 of 6 spikes stopped before splitting with nothing in their way; say why
                         string why = f.P == null || f.P.WasCollected ? "destroyed" : !f.P.gameObject.activeInHierarchy ? "switched off (back in the pool)" : "fast-destroy started (a hit)";
@@ -426,7 +428,7 @@ internal static class UrchinSpines
     {
         if (!Ours.TryGetValue(__instance.Pointer, out var info)) return;
         Hit.Add(__instance.Pointer);
-        if (_hitLogs++ < 10)
+        if (_hitLogs++ < 10 || Verbose)
         {
             string what = target != null && !target.WasCollected ? $"{target.transform.root.name} ({target.spellTargetType})" : "no target (an obstacle or the floor)";
             ModLog.Info($"Urchin: a {(__instance.transform.Find(ShardVisualName) != null ? "shard" : "cluster spike")} hit {what} after {Time.time - info.born:0.00} s.");
