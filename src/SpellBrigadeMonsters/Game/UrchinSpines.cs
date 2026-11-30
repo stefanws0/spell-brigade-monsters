@@ -138,6 +138,7 @@ internal static class UrchinSpines
         public Transform Vis = null!;
         public Vector3 Dir;
         public float Born;
+        public Vector3 Start;
         public IntPtr Destroy0; // the destroy coroutine it already had when set up (a pooled projectile keeps an old one)
     }
 
@@ -183,6 +184,21 @@ internal static class UrchinSpines
                 {
                     Flights.RemoveAt(i); // it hit something (or ran out) before splitting
                     Dropped++;
+                    if (Dropped <= 8)
+                    {
+                        // round 26: 5 of 6 spikes stopped before splitting with nothing in their way; say why
+                        string why = f.P == null || f.P.WasCollected ? "destroyed" : !f.P.gameObject.activeInHierarchy ? "switched off (back in the pool)" : "fast-destroy started (a hit)";
+                        string where = f.P != null && !f.P.WasCollected ? f.P.transform.position.ToString() : "?";
+                        string near = "";
+                        if (f.P != null && !f.P.WasCollected)
+                        {
+                            var hits = Physics.OverlapSphere(f.P.transform.position, 1.2f, Physics.AllLayers, QueryTriggerInteraction.Collide);
+                            var names = new System.Collections.Generic.List<string>();
+                            foreach (var h in hits) if (h != null && names.Count < 6 && h.transform.root != f.P.transform.root) names.Add(h.transform.root.name + "/" + h.name);
+                            near = string.Join(", ", names);
+                        }
+                        ModLog.Info($"Urchin: spike stopped before splitting ({why}) after {now - f.Born:0.00} s at {where}, {Vector3.Distance(f.Start, f.P != null && !f.P.WasCollected ? f.P.transform.position : f.Start):0.0} m from where it was fired; near: {near}");
+                    }
                     continue;
                 }
 
@@ -302,7 +318,7 @@ internal static class UrchinSpines
                     ModLog.Info($"Urchin: a new cluster spike {(d0 != IntPtr.Zero ? "already has" : "has no")} destroy coroutine when set up.");
                 }
 
-                Flights.Add(new Flight { P = __instance, Vis = vis, Dir = d.normalized, Born = Time.time, Destroy0 = d0 });
+                Flights.Add(new Flight { P = __instance, Vis = vis, Dir = d.normalized, Born = Time.time, Destroy0 = d0, Start = __instance.transform.position });
             }
         }
         catch (Exception ex)
