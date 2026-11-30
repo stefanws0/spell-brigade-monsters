@@ -404,11 +404,12 @@ internal static class KitSelfTest
         }
 
         Quiet(true);
+        Api?.GetMethod("HideLootBeams")?.Invoke(null, new object[] { true }); // kit 0.3.12+, read by Loot Beams; resets at step end
         Vector3? At(Transform? t) => t != null && !t.WasCollected ? t.position + Vector3.up * 0.5f : null;
 
         // Shellsnail: walks across open ground, slime behind it
         int cleared = ClearEnemies();
-        yield return 0.5f;
+        yield return 1f; // spells already in flight land first
         float yaw = OpenYaw(me.position, 90f, 10f);
         var before = Existing();
         SpawnTough(me.position, (Monsters.Shellsnail, yaw, 10f));
