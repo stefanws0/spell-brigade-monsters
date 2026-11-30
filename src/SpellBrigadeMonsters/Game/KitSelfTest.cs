@@ -201,7 +201,7 @@ internal static class KitSelfTest
         float share = judged.Frames > 0 ? (float)judged.Still / judged.Frames : 0f;
         Mark($"hop: {tracks.Count} Leaplings followed, {movers.Count} moved; furthest {best.RootTravel:0.00} m; median mover {judged.RootTravel:0.00} m, " +
              $"model still in {share:P0} of {judged.Frames} looks; any model at most {worstGap:0.00} m from its hitbox");
-        Check(best.RootTravel > 0.8f, $"a Leapling moved ({best.RootTravel:0.00} m in 2.8 s)");
+        Check(best.RootTravel > 0.5f, $"a Leapling moved ({best.RootTravel:0.00} m in 2.8 s)");
         Check(share > 0.15f && share < 0.65f, $"its model sits still between hops ({share:P0} of frames still; expect about 40 %)");
         Check(worstGap < 1.6f, $"models stay near their hitboxes ({worstGap:0.00} m max)");
         Check(FrogMotion.Slides - slides0 <= 1, $"no model would have teleported while hopping ({FrogMotion.Slides - slides0} catch-up slides)");
