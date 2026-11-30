@@ -53,6 +53,9 @@ internal static class KitSelfTest
     }
 
     private static void Capture(string label) => Api?.GetMethod("Capture")!.Invoke(null, new object[] { Mod, label });
+    /// <summary>Kit 0.3.7+: no spells and no damage popups while on (off again when the step ends); older kits skip it.</summary>
+    private static void Quiet(bool on) => Api?.GetMethod("Quiet")?.Invoke(null, new object[] { on });
+
     private static bool Check(bool ok, string what) => (bool)Api!.GetMethod("Check")!.Invoke(null, new object[] { Mod, ok, what })!;
     private static void Mark(string text) => Api?.GetMethod("Mark")!.Invoke(null, new object[] { Mod, text });
 
@@ -215,11 +218,14 @@ internal static class KitSelfTest
     {
         float life = ModConfig.TrailSeconds.Value;
         yield return (Func<bool>)(() => SnailTrail.Placed >= 3);
+        Quiet(true);
+        yield return 1f;
         Capture("snail-trail");
         int faded0 = SnailTrail.Faded;
         int live0 = SnailTrail.Placed - faded0; // bits still out there when the window opens
         yield return life + 3f;
         Capture("snail-trail-later");
+        Quiet(false);
         int old = SnailTrail.LiveOlderThan(life + 2.5f);
         Mark($"trail: {SnailTrail.Placed} bits placed, {SnailTrail.Faded} faded, {old} still there after {life + 2.5f:0.#} s");
         // a snail that stopped laying trail (round 8) has nothing left to fade: then only the age check counts
@@ -238,10 +244,13 @@ internal static class KitSelfTest
         SpawnTough(me.position, (Monsters.Urchin, 60f, 8f), (Monsters.Urchin, 300f, 8f));
         yield return 1.2f;
         Capture("urchins-walking");
+        Quiet(true); // the urchins are 500x tough: nothing needs the player's spells here
         float until = Time.realtimeSinceStartup + 15f;
+        yield return 1f;
         yield return (Func<bool>)(() => UrchinSpines.InFlight() >= 2 || Time.realtimeSinceStartup > until);
         Capture("urchin-spines-in-flight");
         yield return (Func<bool>)(() => UrchinSpines.Fired >= fired0 + ModConfig.UrchinSpines.Value || Time.realtimeSinceStartup > until);
+        Quiet(false);
         int fired = UrchinSpines.Fired - fired0;
         Mark($"urchin: {fired} spines fired, last aim error {UrchinSpines.LastAimError:0.0} deg; models corrected upright {Upright.Corrections}x (worst tilt {Upright.WorstTilt:0} deg)");
         Check(fired >= ModConfig.UrchinSpines.Value, $"Spine Urchins shoot spines ({fired} in 15 s)");
@@ -263,8 +272,10 @@ internal static class KitSelfTest
         float until = Time.realtimeSinceStartup + 20f;
         yield return (Func<bool>)(() => UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>().Length > zones0 || Time.realtimeSinceStartup > until);
         int zones = UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>().Length - zones0;
-        yield return 0.4f;
+        Quiet(true); // the kills are done: a clear look at the cloud
+        yield return 0.8f;
         Capture("spore-cloud");
+        Quiet(false);
         Mark($"sporecap: {zones} spore cloud(s) after the kills; models corrected upright {Upright.Corrections}x (worst tilt {Upright.WorstTilt:0} deg)");
         Check(zones > 0, $"a dead Sporecap leaves a spore cloud ({zones})");
     }
