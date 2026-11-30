@@ -364,7 +364,7 @@ internal static class KitSelfTest
 
             yield return 1.2f;
             UrchinSpines.Verbose = false;
-            Mark($"urchin kill: {killed} urchin(s) killed right after a shot; then {UrchinSpines.Splits - sp1} split(s), {UrchinSpines.Shards - sh1} shards, spikes kept flying after death {UrchinSpines.KeptAfterDeath}x, carried on after the game removed them {UrchinSpines.Revived}x");
+            Mark($"urchin kill: {killed} urchin(s) killed right after a shot; then {UrchinSpines.Splits - sp1} split(s), {UrchinSpines.Shards - sh1} shards, spikes kept flying after death {UrchinSpines.KeptAfterDeath}x, carried on after the game removed them {UrchinSpines.Revived}x, early bursts near a player {UrchinSpines.EarlySplits} so far");
             Check(killed > 0 && UrchinSpines.Splits > sp1, $"a spike still splits after its urchin died ({UrchinSpines.Splits - sp1} splits, {UrchinSpines.Shards - sh1} shards)");
         }
 
@@ -578,12 +578,13 @@ internal static class KitSelfTest
             // Quiet: the player's dark energy zone destroys enemy projectiles (round 28: the one spike in the window
             // was stopped by it); wait over several volleys for a split
             Quiet(true);
-            int sp0 = UrchinSpines.Splits;
+            int sp0 = UrchinSpines.Splits, shd0 = UrchinSpines.Shards;
             float splitUntil = Time.realtimeSinceStartup + 7f;
             yield return (Func<bool>)(() => UrchinSpines.Splits > sp0 || Time.realtimeSinceStartup > splitUntil);
             yield return 0.1f;
             Mark($"closeup urchin: {UrchinSpines.Splits - sp0} split(s) in the window, {UrchinSpines.Fired} set up so far, {UrchinSpines.Dropped} stopped so far, {UrchinSpines.InFlight()} spike/shard objects in flight");
-            Check(UrchinSpines.InFlight() >= ModConfig.UrchinShards.Value, $"closeup-urchin-split: shards in flight ({UrchinSpines.InFlight()})");
+            // shards that reach the wizard are gone at once (round 36), so judge the ones made, not the ones still flying
+            Check(UrchinSpines.Shards - shd0 >= ModConfig.UrchinShards.Value, $"closeup-urchin-split: the spike burst into shards ({UrchinSpines.Shards - shd0} made, {UrchinSpines.InFlight()} still in flight)");
             FramedCapture("closeup-urchin-split", At(urchin), urchin);
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
             Quiet(false);

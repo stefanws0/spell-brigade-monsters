@@ -196,6 +196,32 @@ internal static class UrchinSpines
     }
 
     public static int Revived { get; private set; }
+    public static int EarlySplits { get; private set; }
+
+    private static readonly System.Collections.Generic.List<Vector3> PlayerSpots = new();
+    private static float _playersAt = -10f;
+
+    private static bool NearPlayer(Vector3 at, float range)
+    {
+        if (Time.time - _playersAt > 0.1f)
+        {
+            _playersAt = Time.time;
+            PlayerSpots.Clear();
+            var players = GameplayPlayerManager.Instance != null ? GameplayPlayerManager.Instance.AlivePlayers : null;
+            if (players != null)
+                foreach (var pl in players)
+                    if (pl != null) PlayerSpots.Add(pl.transform.position);
+        }
+
+        foreach (var pp in PlayerSpots)
+        {
+            var d = pp - at;
+            d.y = 0f;
+            if (d.sqrMagnitude < range * range) return true;
+        }
+
+        return false;
+    }
     /// <summary>Self-test: log every stop and hit while set.</summary>
     public static bool Verbose;
     private static Flight? _reviving;
@@ -312,8 +338,11 @@ internal static class UrchinSpines
                 // the tell: it spins up and swells over its flight, so the pop is expected
                 float k = Mathf.Clamp01(age / after);
                 f.Vis.rotation = Quaternion.LookRotation(f.Dir, Vector3.up) * Quaternion.Euler(0f, 0f, age * (360f + 900f * k));
-                if (age < after) continue;
+                // it also bursts early when it is about to reach a player (round 36: at close range nearly every spike
+                // hit the wizard before its split time, so the cluster was never seen); shards then fan out at them
+                if (age < after && !(age >= 0.1f && NearPlayer(f.LastPos, 2.0f))) continue;
                 Flights.RemoveAt(i);
+                if (age < after) EarlySplits++;
                 Split(f);
             }
             catch (Exception ex)
