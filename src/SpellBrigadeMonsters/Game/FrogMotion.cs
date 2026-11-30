@@ -43,6 +43,9 @@ internal static class FrogMotion
         public float HoldUntil, TurnStart = -10f;
         public Quaternion TurnFrom;
         public float CheckAt = -1f;
+        public Vector3 Drawn;      // where the model was drawn last frame (hop and leap)
+        public bool HasDrawn;
+        public float LeapEndedAt = -10f;
 
         // the game gives every mob its own animation offset (Enemy.InitializeAnimationOffset, through the
         // renderer's property block), so each frog's clip runs shifted by this many frames
@@ -79,7 +82,9 @@ internal static class FrogMotion
 
     private const float MaxOffset = 1.5f;       // the model never trails its hitbox by more than this while hopping
     private static readonly float Lead = 1f - HopMotion.SlideEnd; // the model lags least on landing
-    private const float HoldSeconds = 1.5f;     // after a leap the model may wait this long for the root to arrive
+    private const float HoldSeconds = 0.4f;     // after a leap the model waits at most this long for the root (was 1.5 s:
+                                                // the root walked on, then the model snapped after it, Stefan 30 Nov)
+    private const float CatchUpSpeed = 9f;      // m/s: the drawn model never jumps; a big gap closes as a quick hop-slide
     private const float TurnSeconds = 0.25f;
 
     private static readonly Dictionary<IntPtr, Frog> Frogs = new();
@@ -142,6 +147,7 @@ internal static class FrogMotion
         f.Pending = f.Playing = false;
         f.Offset = Vector3.zero;
         f.HasSample = false;
+        f.HasDrawn = false;
         f.Track.Clear();
         f.HoldUntil = 0f;
         f.TurnStart = -10f;
@@ -242,6 +248,8 @@ internal static class FrogMotion
                     }
 
                     f.Visual.SetPositionAndRotation(air, f.Facing);
+                    f.Drawn = air;
+                    f.HasDrawn = true;
                     f.LeapVisual.SetPositionAndRotation(air, f.Facing);
                     f.LeapVisual.localScale = f.Visual.localScale;
                     continue;
@@ -285,6 +293,34 @@ internal static class FrogMotion
             var natural = f.VisRoot.rotation * f.BaseLocalRot;
             float k = (now - f.TurnStart) / TurnSeconds;
             var rot = k < 1f ? Quaternion.Slerp(f.TurnFrom, natural, k * k * (3f - 2f * k)) : natural;
+            // no teleports: knockback, a speed buff or the end of a leap can open a gap the hop cannot cover; the
+            // model closes it at CatchUpSpeed instead of snapping (Stefan 30 Nov: "lagging behind and tping")
+            if (f.HasDrawn)
+            {
+                var jump = pos - f.Drawn;
+                jump.y = 0f;
+                float maxStep = CatchUpSpeed * Mathf.Max(Time.deltaTime, 1e-4f);
+                if (jump.magnitude > maxStep)
+                {
+                    if (jump.magnitude > 0.3f)
+                    {
+                        Slides++;
+                        if (Slides <= 6)
+                            ModLog.Info($"Leapling model would have jumped {jump.magnitude:0.00} m in one frame ({(now - f.LeapEndedAt < 2f ? $"{now - f.LeapEndedAt:0.00} s after a leap" : "while hopping")}, " +
+                                        $"model {(pos - home).magnitude:0.00} m from its hitbox); it slides there instead.");
+                    }
+
+                    var p2 = f.Drawn + jump.normalized * maxStep;
+                    pos = new Vector3(p2.x, pos.y, p2.z);
+                    // keep the hop maths in step with where the model really is
+                    var diff = pos - (sample + f.Offset);
+                    diff.y = 0f;
+                    f.Offset += diff;
+                }
+            }
+
+            f.Drawn = pos;
+            f.HasDrawn = true;
             f.Visual.SetPositionAndRotation(pos, rot);
 
             if (f.CheckAt > 0f && now >= f.CheckAt)
@@ -353,9 +389,10 @@ internal static class FrogMotion
         // that tightens onto the landing spot, and a faint fill that grows to meet it as the frog comes down
         float ringD = Mathf.Max(1.4f, 1.5f * s);
         var leapStart = Time.time;
-        Fx.Ring("Leapling_LandingWarning", f.To, new Color(1f, 0.32f, 0.05f, 1f), untilLand, ringD * 1.35f, ringD, 0.12f,
+        bool game = DangerCircle.Show(f.To, ringD * 0.5f, untilLand);
+        if (!game) Fx.Ring("Leapling_LandingWarning", f.To, new Color(1f, 0.32f, 0.05f, 1f), untilLand, ringD * 1.35f, ringD, 0.12f,
             fadeIn: 0.1f, fadeOut: 0.06f, lift: 0.01f);
-        Fx.Ring("Leapling_LandingFill", f.To, new Color(1f, 0.22f, 0.04f, 0.3f), untilLand, 0f, ringD - 0.2f, 0f,
+        if (!game) Fx.Ring("Leapling_LandingFill", f.To, new Color(1f, 0.22f, 0.04f, 0.3f), untilLand, 0f, ringD - 0.2f, 0f,
             fadeIn: 0.05f, fadeOut: 0.06f, grow: () => { float u = Mathf.Clamp01((Time.time - leapStart) / untilLand); return u * u; });
         var frog = f;
         Fx.Spawn("Leapling_BlobShadow", Fx.Transparent("shadow", Fx.DiscTex), f.From, new Color(0f, 0f, 0f, 0.5f),
@@ -388,6 +425,7 @@ internal static class FrogMotion
         f.HasSample = true;
         f.LastPhase = u;
         f.HoldUntil = now + HoldSeconds;
+        f.LeapEndedAt = now;
         f.TurnFrom = f.Facing;
         f.TurnStart = now;
         if (_seen <= 3) f.CheckAt = now + 0.5f;
@@ -409,6 +447,8 @@ internal static class FrogMotion
 
     public static string TakeTrace() => Trace.ToString();
     public static int Count => Frogs.Count;
+    /// <summary>Times a model would have jumped over 0.3 m in one frame and slid instead (a teleport avoided).</summary>
+    public static int Slides { get; private set; }
     public static int LeapsBegun { get; private set; }
 
     /// <summary>Phase (0..1) of the first leap playing, or -1.</summary>

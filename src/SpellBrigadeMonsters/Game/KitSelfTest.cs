@@ -132,6 +132,7 @@ internal static class KitSelfTest
         // furthest mover, 6.7 m in 2.8 s, was such a frog, still only 8 % of the time). Stillness is judged per 0.05 s
         // look, not per frame, so it does not depend on the frame rate (round 24 ran at 250 fps).
         Quiet(true);
+        int slides0 = FrogMotion.Slides;
         var tracks = new System.Collections.Generic.Dictionary<IntPtr, Track>();
         var now = new System.Collections.Generic.List<(IntPtr key, Vector3 model, Vector3 root)>();
         bool shot = false;
@@ -203,6 +204,7 @@ internal static class KitSelfTest
         Check(best.RootTravel > 0.8f, $"a Leapling moved ({best.RootTravel:0.00} m in 2.8 s)");
         Check(share > 0.15f && share < 0.65f, $"its model sits still between hops ({share:P0} of frames still; expect about 40 %)");
         Check(worstGap < 1.6f, $"models stay near their hitboxes ({worstGap:0.00} m max)");
+        Check(FrogMotion.Slides - slides0 <= 1, $"no model would have teleported while hopping ({FrogMotion.Slides - slides0} catch-up slides)");
     }
 
     private static IEnumerator Leap()
@@ -210,6 +212,7 @@ internal static class KitSelfTest
         // two rounds: a warm-up leap, then the judged one. Quiet: the player's spells freeze and knock frogs back,
         // which locks their movement for a while (round 8: a frog still locked 0.5 s after landing, by the game)
         Quiet(true);
+        int leapSlides0 = FrogMotion.Slides, leaps0 = FrogMotion.LeapsBegun;
         for (int round = 1; round <= 2; round++)
         {
             int begun = FrogMotion.LeapsBegun, checks = HopDriver.Checks;
@@ -227,14 +230,14 @@ internal static class KitSelfTest
             {
                 yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f);
                 if (round == 2) Capture(label);
-                if (round == 2 && label == "leap-2-take-off") { visibleFx = Fx.VisibleDecals(); visibleRing = Fx.VisibleShapes(); }
+                if (round == 2 && label == "leap-2-take-off") { visibleFx = Fx.VisibleDecals(); visibleRing = Fx.VisibleShapes() + DangerCircle.Visible(); }
             }
 
             yield return (Func<bool>)(() => HopDriver.Checks > checks);
             if (round == 2) Capture("leap-5-after");
             if (round == 2) Check(Fx.Spawned - fx0 >= 3, $"leap effects shown: warning ring, blob shadow, landing dust ({Fx.Spawned - fx0} decals)");
             if (round == 2) Check(visibleFx > 0, $"leap ground markers are drawn on screen at take-off ({visibleFx} visible)");
-            if (round == 2) Check(visibleRing > 0, $"the crisp landing ring is drawn on screen at take-off ({visibleRing} visible)");
+            if (round == 2) Check(visibleRing > 0, $"the landing warning circle is drawn on screen at take-off ({visibleRing} visible; game circle from {DangerCircle.Source})");
             Mark($"leap round {round}: agent {HopDriver.LastAgentMiss:0.00} m from the landing spot when it lands, hitbox {HopDriver.LastRootMiss:0.00} m 0.5 s later");
             Mark($"leap round {round} trace (shader frame:model share of the way:hitbox share): {FrogMotion.TakeTrace()}");
             HopDriver.TestHold = true;
@@ -243,6 +246,8 @@ internal static class KitSelfTest
 
         HopDriver.TestHold = false;
         Quiet(false);
+        int leapSlides = FrogMotion.Slides - leapSlides0, leapsN = FrogMotion.LeapsBegun - leaps0;
+        Check(leapSlides <= leapsN / 2 + 1, $"models do not snap after their leaps ({leapSlides} catch-up slides over {leapsN} leaps)");
         // 1.25 m: in the crowd round the player other mobs' bodies can stop the agent about 1 m short (round 5: 2 of
         // 12 leaps at 1.05 m); the model itself always lands on the spot
         Check(HopDriver.LastAgentMiss >= 0f && HopDriver.LastAgentMiss < 1.25f, $"pathfinding agent carried to the landing spot ({HopDriver.LastAgentMiss:0.00} m off at landing)");
@@ -549,7 +554,7 @@ internal static class KitSelfTest
                 var v = cam != null ? cam.WorldToViewportPoint(landing.Value) : Vector3.zero;
                 Check(v.z > 0f && v.x > 0.1f && v.x < 0.9f && v.y > 0.1f && v.y < 0.9f, $"closeup-leap-air: the landing spot is in the shot (viewport {v.x:0.00}, {v.y:0.00})");
                 Check(Fx.VisibleDecals() > 0, $"closeup-leap-air: ground markers on screen ({Fx.VisibleDecals()})");
-                Check(Fx.VisibleShapes() > 0, $"closeup-leap-air: crisp landing ring on screen ({Fx.VisibleShapes()})");
+                Check(Fx.VisibleShapes() + DangerCircle.Visible() > 0, $"closeup-leap-air: landing warning circle on screen (game {DangerCircle.Visible()}, own {Fx.VisibleShapes()})");
             }
             yield return 0.1f; // the kit grabs the frame at the end of a later frame: keep the scene until then
         }

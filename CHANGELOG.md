@@ -31,3 +31,6 @@
 - Leap landing warning is now a crisp bright red-orange outline (mesh edge, about 0.12 m wide) that tightens onto the landing spot, plus a faint fill that grows to meet it as the frog comes down. The soft sprite version read as a dark stain. Copies of the smoke material are set to plain alpha blending.
 - Cluster spike fix: a spike was treated as "hit something" when it merely carried its life-timer coroutine, so only about 1 in 20 split. Now only a new destroy coroutine counts as a hit.
 - Self-test: hop check runs with the player's spells quiet and judges the median walking frog per 0.05 s look (frame-rate independent); urchin step checks that most spikes split before hitting anything.
+- Leapling no longer teleports or trails behind: the model never jumps; any gap (knockback, speed buffs, the end of a leap) closes as a quick slide at up to 9 m/s. After a leap it waits at most 0.4 s on the landing spot (was 1.5 s, after which it snapped to its hitbox). Logged as "would have jumped ... slides there instead".
+- Landing warning uses the game's own CircleDangerIndicator (the circle a vanilla diving enemy's attack shows), found on the game's prefabs; our crisp ring is only the fallback.
+- Self-test: hop and leap steps check the catch-up slides; the leap checks look for the game's warning circle.
