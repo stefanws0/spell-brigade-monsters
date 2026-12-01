@@ -611,7 +611,7 @@ internal static class KitSelfTest
         foreach (var (phase, label) in new[] { (0.25f, "closeup-leap-crouch"), (0.62f, "closeup-leap-air"), (0.86f, "closeup-leap-touch-down") })
         {
             yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f || Time.realtimeSinceStartup > leapUntil);
-            FramedCapture(label, mid, leaper);
+            FramedCapture(label, mid, leaper != null && !leaper.WasCollected ? leaper.parent : null); // the frog's visuals root: leap model or, once landed, its hop model
             if (label == "closeup-leap-air" && landing != null)
             {
                 var cam = Camera.main;
