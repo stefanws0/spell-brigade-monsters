@@ -598,6 +598,12 @@ internal static class KitSelfTest
             yield return (Func<bool>)(() => U() >= target || U() < 0f || Time.realtimeSinceStartup > until);
             if (U() < 0f) break;
             foreach (var x in FrozenShot(frog, $"sync-leap-{tag}-{(int)(target * 100):00}")) yield return x;
+            if (_syncNav != null && !_syncNav.WasCollected)
+            {
+                var nd = _syncNav.GetNavigatorPosition() - frog.position;
+                nd.y = 0f;
+                Mark($"sync-leap-{tag}-{(int)(target * 100):00}: navigator {nd.magnitude:0.00} m from the drawn hitbox, movement {(_syncNav.IsMovementLocked() ? "locked" : "free")}, speed x{_syncNav.GetSpeedMultiplier():0.00}");
+            }
             if (FrogMotion.Info(frog, out _, out _, out _, out var u, out var lf, out var model, out var hitbox, out var from, out var to) && u >= 0f)
             {
                 var whole = to - from;
@@ -607,6 +613,13 @@ internal static class KitSelfTest
                 float share = whole.magnitude > 0.5f ? Vector3.Dot(m, whole.normalized) / whole.magnitude : HopMotion.Leap.Progress(u);
                 LeapErrors.Add(Mathf.Abs(share - HopMotion.Leap.Progress(u)));
                 LeapFrameErrors.Add(Mathf.Abs(lf - u * HopMotion.LeapFrames));
+                if (whole.magnitude > 0.5f)
+                {
+                    var r0 = hitbox - from;
+                    r0.y = 0f;
+                    HitboxGaps.Add(Mathf.Abs(Vector3.Dot(r0, whole.normalized) / whole.magnitude - share));
+                }
+
                 if (target >= 0.84f && whole.magnitude > 0.5f)
                 {
                     var r = hitbox - from;
@@ -619,7 +632,7 @@ internal static class KitSelfTest
         yield return (Func<bool>)(() => U() < 0f || Time.realtimeSinceStartup > until);
     }
 
-    private static readonly System.Collections.Generic.List<float> LeapErrors = new(), LeapFrameErrors = new(), HitboxAtLanding = new();
+    private static readonly System.Collections.Generic.List<float> LeapErrors = new(), LeapFrameErrors = new(), HitboxAtLanding = new(), HitboxGaps = new();
 
     private static Transform? _syncFrog;
     private static EnemyNavigationController? _syncNav;
@@ -673,6 +686,7 @@ internal static class KitSelfTest
         LeapErrors.Clear();
         LeapFrameErrors.Clear();
         HitboxAtLanding.Clear();
+        HitboxGaps.Clear();
         try
         {
             // normal speed: one hop loop, then the share of model movement that falls on the clip's air frames
@@ -716,7 +730,10 @@ internal static class KitSelfTest
             Check(worst < 0.08f, $"the leaping model is where its clip frame puts it (worst {worst:0.00} of the way off)");
             float hb = 1f;
             foreach (var x in HitboxAtLanding) hb = Mathf.Min(hb, x);
-            Check(HitboxAtLanding.Count >= 1 && hb >= 0.75f, $"the hitbox lands with the model: at touch-down it is {hb:0.00} of the way ({HitboxAtLanding.Count} leaps; round 45 was 0.45)");
+            float gapMax = 0f;
+            foreach (var x in HitboxGaps) gapMax = Mathf.Max(gapMax, x);
+            Check(HitboxGaps.Count >= 8 && gapMax <= 0.3f, $"the hitbox keeps up with the model through every leap shot (worst {gapMax:0.00} of the way apart; round 46 was 0.46 early)");
+            Check(HitboxAtLanding.Count >= 2 && hb >= 0.75f, $"the hitbox lands with the model: at touch-down it is {hb:0.00} of the way ({HitboxAtLanding.Count} leaps; round 45 was 0.45)");
         }
         finally
         {

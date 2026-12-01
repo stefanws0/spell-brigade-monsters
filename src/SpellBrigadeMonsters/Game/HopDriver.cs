@@ -191,12 +191,7 @@ internal static class HopDriver
         }
 
         h.LastU = (float)u;
-        // every peer (the host too) draws the hitbox where the navigator was a few snapshots ago (snapshot
-        // interpolation, about 0.4 s): round 45 showed the hitbox only 45 % of the way when the model landed. So the
-        // navigator is steered that far AHEAD on the arc, and the drawn hitbox lands with the model.
-        double lead = SnapshotLag(nav) * FrogMotion.ClipSpeed(nav.NetworkObjectId) / HopMotion.LeapSeconds;
-        double ua = Math.Min(u + lead, HopMotion.Leap.SlideEnd);
-        if (ua < HopMotion.Leap.PushStart)
+        if (u < HopMotion.Leap.PushStart)
         {
             if (!h.Locked)
             {
@@ -217,7 +212,8 @@ internal static class HopDriver
             // cancels the agent's own walking.
             h.Landed = true;
             Unlock(h);
-            h.From = nav.GetNavigatorPosition();
+            h.From = nav.transform.position; // the drawn hitbox, which the model's arc starts from too
+            SnapshotLag(nav); // logged once: how far behind its navigator the game draws an enemy
             var d = h.Target - h.From;
             d.y = 0f;
             h.Wanted = d.magnitude;
@@ -225,13 +221,29 @@ internal static class HopDriver
             if (h.Number <= 2 || KitSelfTest.Active) Diagnose(h, "take-off");
         }
 
-        if (u < airEnd + 0.03)
+        if (u < 0.92)
         {
-            // where the arc puts it a snapshot lag from now: the model's own share of the way (same curve FrogMotion draws)
-            float share = HopMotion.Leap.Progress((float)Math.Min(ua, airEnd));
+            // where the arc puts the model now (same curve FrogMotion draws). Every peer, the host too, draws the
+            // hitbox trailing the navigator (snapshot interpolation; round 45: hitbox 45 % of the way at touch-down).
+            // Closed loop on the DRAWN hitbox: the navigator is sent ahead by however far the hitbox trails, so the
+            // hitbox follows the model's arc (round 46's fixed 0.6 s lead sent it off during the crouch).
+            float share = HopMotion.Leap.Progress((float)Math.Min(u, airEnd));
             var want = Vector3.Lerp(h.From, h.Target, share);
+            var trail = want - nav.transform.position;
+            trail.y = 0f;
+            var dir = h.Target - h.From;
+            dir.y = 0f;
+            float len = dir.magnitude;
+            var goal = want + trail;
+            if (len > 0.01f)
+            {
+                dir /= len;
+                float ahead = Mathf.Clamp(Vector3.Dot(goal - h.From, dir), 0f, len);
+                goal = h.From + dir * ahead;
+            }
+
             var at = nav.GetNavigatorPosition();
-            var gap = want - at;
+            var gap = goal - at;
             gap.y = 0f;
             if (gap.sqrMagnitude > 0.0004f)
             {
@@ -276,7 +288,7 @@ internal static class HopDriver
         if (!_lagLogged)
         {
             _lagLogged = true;
-            ModLog.Info($"Leap: the drawn Leapling trails its navigator by {lag:0.000} s (snapshot delay {EnemyNavigationController.SnapshotDelay} x {nav.SnapshotInterval:0.000} s); the navigator leads the arc by that much.");
+            ModLog.Info($"Leap: the drawn Leapling trails its navigator by {lag:0.000} s (snapshot delay {EnemyNavigationController.SnapshotDelay} x {nav.SnapshotInterval:0.000} s); the leap steers the navigator ahead by however far the drawn hitbox trails.");
         }
 
         return lag;
