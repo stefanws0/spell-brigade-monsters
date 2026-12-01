@@ -723,6 +723,15 @@ internal static class FrogMotion
         return -1f;
     }
 
+    /// <summary>Leap phase (0..1) of the frog whose leap model is `leapVisual`, or -1 when it is not leaping.</summary>
+    public static float PhaseOf(Transform? leapVisual)
+    {
+        if (leapVisual == null || leapVisual.WasCollected) return -1f;
+        foreach (var f in Frogs.Values)
+            if (f.LeapVisual != null && !f.LeapVisual.WasCollected && f.LeapVisual.Pointer == leapVisual.Pointer) return f.Playing ? f.LeapU : -1f;
+        return -1f;
+    }
+
     /// <summary>Model of the first frog whose leap is playing (self-test camera), or null.</summary>
     public static Transform? PlayingVisual()
     {

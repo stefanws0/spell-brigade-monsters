@@ -845,7 +845,9 @@ internal static class KitSelfTest
         else Check(false, "showcase: a leaping frog was found");
         foreach (var (phase, label) in new[] { (0.25f, "closeup-leap-crouch"), (0.62f, "closeup-leap-air"), (0.86f, "closeup-leap-touch-down") })
         {
-            yield return (Func<bool>)(() => FrogMotion.PlayingPhase() >= phase || FrogMotion.PlayingPhase() < 0f || Time.realtimeSinceStartup > leapUntil);
+            // this frog's own phase (a pack leaps together but not in step; round 50 followed another frog's clock)
+            yield return (Func<bool>)(() => FrogMotion.PhaseOf(leaper) >= phase || FrogMotion.PhaseOf(leaper) < 0f || Time.realtimeSinceStartup > leapUntil);
+            if (label == "closeup-leap-air") Mark($"closeup-leap-air: the filmed frog is at leap phase {FrogMotion.PhaseOf(leaper):0.00}, its own warnings {FrogMotion.WarningsOf(leaper)}");
             FramedCapture(label, mid, leaper != null && !leaper.WasCollected ? leaper.parent : null); // the frog's visuals root: leap model or, once landed, its hop model
             if (label == "closeup-leap-air" && landing != null)
             {
