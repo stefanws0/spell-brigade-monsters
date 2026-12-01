@@ -225,6 +225,10 @@ internal static class FrogMotion
         return f.Playing ? Mathf.Clamp01(f.LeapU) : 2f;
     }
 
+    /// <summary>How fast this frog's clip plays now (1 normal, 0.5 slowed by half, 0 frozen); 1 if unknown.</summary>
+    public static float ClipSpeed(ulong networkObjectId) =>
+        ById.TryGetValue(networkObjectId, out var f) && f.HasFrame && f.BaseFps > 0f ? f.Fps / f.BaseFps : 1f;
+
     /// <summary>Calls a waiting leap off (the host gave up on it: the frog stayed frozen).</summary>
     public static void Cancel(ulong networkObjectId)
     {

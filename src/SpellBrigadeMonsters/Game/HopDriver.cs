@@ -175,11 +175,28 @@ internal static class HopDriver
                 return;
             }
 
+            if (h.LastU < HopMotion.Leap.SlideEnd)
+            {
+                // ended early on screen: the frog died or the leap was called off mid-air. Its hitbox stays where it
+                // is; this is not a landing, so it is not measured as one
+                h.Leaping = false;
+                Unlock(h);
+                h.NextLeapAt = now + NextCooldown();
+                EndedEarly++;
+                if (h.Number <= 3 || KitSelfTest.Active) ModLog.Info($"Leap {h.Number}: ended early at u {h.LastU:0.00} (the frog died or the leap was called off); not counted as a landing.");
+                return;
+            }
+
             u = 1.0;
         }
 
         h.LastU = (float)u;
-        if (u < HopMotion.Leap.PushStart)
+        // every peer (the host too) draws the hitbox where the navigator was a few snapshots ago (snapshot
+        // interpolation, about 0.4 s): round 45 showed the hitbox only 45 % of the way when the model landed. So the
+        // navigator is steered that far AHEAD on the arc, and the drawn hitbox lands with the model.
+        double lead = SnapshotLag(nav) * FrogMotion.ClipSpeed(nav.NetworkObjectId) / HopMotion.LeapSeconds;
+        double ua = Math.Min(u + lead, HopMotion.Leap.SlideEnd);
+        if (ua < HopMotion.Leap.PushStart)
         {
             if (!h.Locked)
             {
@@ -210,8 +227,8 @@ internal static class HopDriver
 
         if (u < airEnd + 0.03)
         {
-            // where the arc puts it now: the model's own share of the way (same curve FrogMotion draws)
-            float share = HopMotion.Leap.Progress((float)Math.Min(u, airEnd));
+            // where the arc puts it a snapshot lag from now: the model's own share of the way (same curve FrogMotion draws)
+            float share = HopMotion.Leap.Progress((float)Math.Min(ua, airEnd));
             var want = Vector3.Lerp(h.From, h.Target, share);
             var at = nav.GetNavigatorPosition();
             var gap = want - at;
@@ -241,6 +258,29 @@ internal static class HopDriver
     }
 
     private static int _gainLogs;
+    private static bool _lagLogged;
+
+    /// <summary>Seconds the drawn enemy trails its navigator (SnapshotDelay snapshots of SnapshotInterval), 0.6 s at most.</summary>
+    private static float SnapshotLag(EnemyNavigationController nav)
+    {
+        float lag;
+        try
+        {
+            lag = Mathf.Clamp(EnemyNavigationController.SnapshotDelay * nav.SnapshotInterval, 0f, 0.6f);
+        }
+        catch
+        {
+            lag = 0f;
+        }
+
+        if (!_lagLogged)
+        {
+            _lagLogged = true;
+            ModLog.Info($"Leap: the drawn Leapling trails its navigator by {lag:0.000} s (snapshot delay {EnemyNavigationController.SnapshotDelay} x {nav.SnapshotInterval:0.000} s); the navigator leads the arc by that much.");
+        }
+
+        return lag;
+    }
 
     private static void Diagnose(Hopper h, string when)
     {
@@ -294,6 +334,7 @@ internal static class HopDriver
 
     // ---- for the self-test
     public static int Checks { get; private set; }
+    public static int EndedEarly { get; private set; }
     public static float LastAgentMiss { get; private set; } = -1f;
     public static float LastRootMiss { get; private set; } = -1f;
     public static bool LastStillLocked { get; private set; }

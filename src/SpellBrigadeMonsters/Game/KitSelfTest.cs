@@ -598,7 +598,7 @@ internal static class KitSelfTest
             yield return (Func<bool>)(() => U() >= target || U() < 0f || Time.realtimeSinceStartup > until);
             if (U() < 0f) break;
             foreach (var x in FrozenShot(frog, $"sync-leap-{tag}-{(int)(target * 100):00}")) yield return x;
-            if (FrogMotion.Info(frog, out _, out _, out _, out var u, out var lf, out var model, out _, out var from, out var to) && u >= 0f)
+            if (FrogMotion.Info(frog, out _, out _, out _, out var u, out var lf, out var model, out var hitbox, out var from, out var to) && u >= 0f)
             {
                 var whole = to - from;
                 whole.y = 0f;
@@ -607,13 +607,19 @@ internal static class KitSelfTest
                 float share = whole.magnitude > 0.5f ? Vector3.Dot(m, whole.normalized) / whole.magnitude : HopMotion.Leap.Progress(u);
                 LeapErrors.Add(Mathf.Abs(share - HopMotion.Leap.Progress(u)));
                 LeapFrameErrors.Add(Mathf.Abs(lf - u * HopMotion.LeapFrames));
+                if (target >= 0.84f && whole.magnitude > 0.5f)
+                {
+                    var r = hitbox - from;
+                    r.y = 0f;
+                    HitboxAtLanding.Add(Vector3.Dot(r, whole.normalized) / whole.magnitude);
+                }
             }
         }
 
         yield return (Func<bool>)(() => U() < 0f || Time.realtimeSinceStartup > until);
     }
 
-    private static readonly System.Collections.Generic.List<float> LeapErrors = new(), LeapFrameErrors = new();
+    private static readonly System.Collections.Generic.List<float> LeapErrors = new(), LeapFrameErrors = new(), HitboxAtLanding = new();
 
     private static Transform? _syncFrog;
     private static EnemyNavigationController? _syncNav;
@@ -666,6 +672,7 @@ internal static class KitSelfTest
         HopDriver.TestHold = true;
         LeapErrors.Clear();
         LeapFrameErrors.Clear();
+        HitboxAtLanding.Clear();
         try
         {
             // normal speed: one hop loop, then the share of model movement that falls on the clip's air frames
@@ -707,6 +714,9 @@ internal static class KitSelfTest
             Check(LeapErrors.Count >= 8, $"leap shots taken ({LeapErrors.Count})");
             Check(worstFrame < 0.6f, $"the leap clip shows the frame its clock says (worst {worstFrame:0.00} frames off)");
             Check(worst < 0.08f, $"the leaping model is where its clip frame puts it (worst {worst:0.00} of the way off)");
+            float hb = 1f;
+            foreach (var x in HitboxAtLanding) hb = Mathf.Min(hb, x);
+            Check(HitboxAtLanding.Count >= 1 && hb >= 0.75f, $"the hitbox lands with the model: at touch-down it is {hb:0.00} of the way ({HitboxAtLanding.Count} leaps; round 45 was 0.45)");
         }
         finally
         {
