@@ -14,7 +14,7 @@ using UnityEngine;
 internal static class DangerCircle
 {
     private static CircleDangerIndicator? _prefab;
-    private static bool _searched;
+    private static bool _searched, _listed;
     public static int Shown { get; private set; }
     public static string Source { get; private set; } = "not searched";
 
@@ -25,8 +25,12 @@ internal static class DangerCircle
         _searched = true;
         try
         {
+            // Stefan 1 Dec: use the red circle of the enemy whose projectile lands with a warning (EnemyShootProjectileOnDeath's
+            // ArcingProjectile). The Toad's dive circle stays as the fallback.
             var nm = NetworkManager.Singleton;
             var lists = nm != null ? nm.NetworkConfig?.Prefabs?.NetworkPrefabsLists : null;
+            CircleDangerIndicator? dive = null;
+            string diveSource = "";
             if (lists != null)
                 foreach (var list in lists)
                 {
@@ -34,17 +38,62 @@ internal static class DangerCircle
                     foreach (var p in list.List)
                     {
                         if (p?.Prefab == null) continue;
-                        var dive = p.Prefab.GetComponentInChildren<DiveBehaviour>(true);
-                        var go = dive != null ? dive.circleDangerIndicatorPrefab : null;
+                        var shooter = p.Prefab.GetComponentInChildren<EnemyShootProjectileOnDeath>(true);
+                        var arc = shooter != null && shooter.projectilePrefab != null ? shooter.projectilePrefab.GetComponent<ArcingProjectile>() : null;
+                        if (arc != null && arc.dangerIndicatorPrefab != null && _prefab == null)
+                        {
+                            _prefab = arc.dangerIndicatorPrefab;
+                            Source = $"{p.Prefab.name}'s death projectile ({_prefab.name})";
+                        }
+
+                        var d = p.Prefab.GetComponentInChildren<DiveBehaviour>(true);
+                        var go = d != null ? d.circleDangerIndicatorPrefab : null;
                         var ind = go != null ? go.GetComponent<CircleDangerIndicator>() : null;
-                        if (ind == null) continue;
-                        _prefab = ind;
-                        Source = $"{p.Prefab.name}'s dive attack ({go!.name})";
+                        if (ind != null && dive == null)
+                        {
+                            dive = ind;
+                            diveSource = $"{p.Prefab.name}'s dive attack ({go!.name})";
+                        }
+                    }
+                }
+
+            if (_prefab == null)
+                foreach (var a in Resources.FindObjectsOfTypeAll<ArcingProjectile>())
+                    if (a != null && a.dangerIndicatorPrefab != null && !a.gameObject.scene.IsValid())
+                    {
+                        _prefab = a.dangerIndicatorPrefab;
+                        Source = $"arcing projectile {a.name} ({_prefab.name})";
                         break;
                     }
 
-                    if (_prefab != null) break;
+            if (_prefab == null && dive != null)
+            {
+                _prefab = dive;
+                Source = diveSource;
+            }
+
+            if (!_listed)
+            {
+                _listed = true;
+                var sb = new System.Text.StringBuilder();
+                foreach (var o in Resources.FindObjectsOfTypeAll<CircleDangerIndicator>())
+                {
+                    if (o == null || o.gameObject.scene.IsValid()) continue;
+                    sb.Append(o.name).Append(" [");
+                    foreach (var r in o.GetComponentsInChildren<Renderer>(true))
+                    {
+                        var m = r.sharedMaterial;
+                        sb.Append(m != null ? m.name : "-");
+                        if (m != null && m.HasProperty("_Color")) sb.Append(' ').Append(m.color);
+                        if (m != null && m.HasProperty("_BaseColor")) sb.Append(' ').Append(m.GetColor("_BaseColor"));
+                        sb.Append("; ");
+                    }
+
+                    sb.Append("] ");
                 }
+
+                ModLog.Info($"Danger circles in the game: {sb}");
+            }
 
             if (_prefab == null)
             {
@@ -78,14 +127,14 @@ internal static class DangerCircle
     private static int _logged;
 
     /// <summary>Show the game's warning circle at `at` (radius in metres) for `seconds`. Null if not available.</summary>
-    public static GameObject? Show(Vector3 at, float radius, float seconds)
+    public static GameObject? Show(Vector3 at, float radius, float seconds, string name = "Leapling_LandingWarning")
     {
         var prefab = Prefab();
         if (prefab == null) return null;
         try
         {
             var ind = UnityEngine.Object.Instantiate(prefab, at + Vector3.up * 0.02f, prefab.transform.rotation);
-            ind.gameObject.name = "Leapling_LandingWarning";
+            ind.gameObject.name = name;
             ind.Trigger(seconds, radius);
             Shown++;
             if (_logged++ < 2)
@@ -105,12 +154,14 @@ internal static class DangerCircle
     }
 
     /// <summary>Self-test: live warning circles drawn by a camera right now.</summary>
-    public static int Visible()
+    public static int Visible() => Visible("Leapling_LandingWarning");
+
+    public static int Visible(string name)
     {
         int n = 0;
         foreach (var ind in UnityEngine.Object.FindObjectsOfType<CircleDangerIndicator>())
         {
-            if (ind == null || ind.gameObject.name != "Leapling_LandingWarning") continue;
+            if (ind == null || ind.gameObject.name != name) continue;
             foreach (var r in ind.GetComponentsInChildren<Renderer>())
                 if (r.isVisible) { n++; break; }
         }

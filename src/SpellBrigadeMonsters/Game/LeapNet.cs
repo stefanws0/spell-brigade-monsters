@@ -38,11 +38,13 @@ internal static class LeapNet
     }
 
     /// <summary>Host: tell the other players. The host shows its own leap directly.</summary>
-    public static void Broadcast(LeapOrder order)
+    public static void Broadcast(LeapOrder order) => Broadcast(order.Encode());
+
+    /// <summary>Host: send any of the mod's messages (leap orders, Sporecap bursts) to the other players.</summary>
+    public static void Broadcast(string payload)
     {
         var nm = NetworkManager.Singleton;
         if (!Connected(nm) || !nm!.IsServer) return;
-        var payload = order.Encode();
         var writer = new FastBufferWriter(payload.Length * 2 + 64, Allocator.Temp, -1);
         try
         {
@@ -66,6 +68,7 @@ internal static class LeapNet
             var nm = NetworkManager.Singleton;
             if (nm == null || nm.IsServer || sender != 0UL) return; // only the host decides
             reader.ReadValueSafe(out string payload, false);
+            if (SporecapBurst.TryHandle(payload)) return;
             if (LeapOrder.TryDecode(payload, out var order)) FrogMotion.Order(order, local: false);
             else ModLog.WarnOnce("leap-bad", $"Ignored a leap message this version doesn't understand: '{payload}'.");
         }

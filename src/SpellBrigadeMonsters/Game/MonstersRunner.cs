@@ -36,6 +36,7 @@ public class MonstersRunner : MonoBehaviour
             FrogMotion.Tick();
             SnailTrail.Tick();
             SporeCloud.Tick();
+            SporecapBurst.Tick();
             UrchinSpines.Tick();
             Fx.Tick();
             if (Time.frameCount % 300 == 0) SnailTrail.Prune();

@@ -56,6 +56,9 @@ internal static class ModConfig
     public static ConfigEntry<float> LeapCooldown = null!;
     public static ConfigEntry<float> LeapMinDistance = null!;
     public static ConfigEntry<float> LeapMaxDistance = null!;
+    public static ConfigEntry<bool> BurstEnabled = null!;
+    public static ConfigEntry<float> BurstTriggerRange = null!;
+    public static ConfigEntry<float> BurstDamageMultiplier = null!;
 
     public static void Init(ConfigFile cfg)
     {
@@ -83,6 +86,11 @@ internal static class ModConfig
             new ConfigDescription("Only leaps at a player at least this far away (m).", new AcceptableValueRange<float>(0f, 30f)));
         LeapMaxDistance = cfg.Bind("Leapling", "LeapMaxDistance", 10f,
             new ConfigDescription("... and at most this far away (m).", new AcceptableValueRange<float>(1f, 40f)));
+        BurstEnabled = cfg.Bind("Sporecap", "Burst", true, "A Sporecap that gets close to a player swells and flashes for a moment, then bursts (the exploding tick's blast) and leaves its spore cloud. Killed before that, it only leaves the cloud. Every co-op player should use the same settings.");
+        BurstTriggerRange = cfg.Bind("Sporecap", "BurstTriggerRange", 2.2f,
+            new ConfigDescription("Starts its wind-up when a player is this close (m). Host only.", new AcceptableValueRange<float>(0.5f, 8f)));
+        BurstDamageMultiplier = cfg.Bind("Sporecap", "BurstDamageMultiplier", 1f,
+            new ConfigDescription("Blast damage on players as a multiple of the exploding tick's.", new AcceptableValueRange<float>(0f, 10f)));
         DebugHotkey = cfg.Bind("Debug", "Hotkey", false,
             "For testing: Ctrl+Shift+M spawns one of each monster (a Leapling pack) a few metres from you (host only).");
     }

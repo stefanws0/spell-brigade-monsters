@@ -45,6 +45,7 @@ internal static class KitSelfTest
             add.Invoke(null, new object[] { Mod, "Shellsnail trail fades", 730, (Func<IEnumerator>)Trail });
             add.Invoke(null, new object[] { Mod, "Spine Urchin shoots a fan of spines", 740, (Func<IEnumerator>)UrchinShoots });
             add.Invoke(null, new object[] { Mod, "Sporecap walks and leaves a spore cloud", 750, (Func<IEnumerator>)SporecapCloud });
+            add.Invoke(null, new object[] { Mod, "Sporecap swells and bursts next to a player (and only clouds if killed first)", 755, (Func<IEnumerator>)SporecapBurstStep });
             add.Invoke(null, new object[] { Mod, "close-up showcase, one monster at a time", 760, (Func<IEnumerator>)Showcase });
             ModLog.Info("Test Kit found: Monsters self-test steps added (700-730).");
         }
@@ -508,6 +509,76 @@ internal static class KitSelfTest
         }
 
         Capture(label);
+    }
+
+    // ---- 755: Stefan 1 Dec, the Sporecap bursts at close range like the exploding tick
+    private static IEnumerator SporecapBurstStep()
+    {
+        var me = LocalPlayer();
+        if (me == null) throw new InvalidOperationException("no local player");
+        if (!ModConfig.BurstEnabled.Value)
+        {
+            Mark("sporecap burst: switched off in the config");
+            yield break;
+        }
+
+        Quiet(true);
+        Api?.GetMethod("HideLootBeams")?.Invoke(null, new object[] { true });
+        bool closeUps = Api?.GetMethod("CloseUp") != null;
+        try
+        {
+            // 1) one Sporecap walks up and bursts
+            ClearEnemies();
+            foreach (var x in WaitReal(0.5f)) yield return x;
+            int wind0 = SporecapBurst.WindUps, bursts0 = SporecapBurst.Bursts, clouds0 = SporeCloud.Bursts;
+            float yaw = OpenYaw(me.position, 60f, 6f);
+            var before = Existing();
+            SpawnTough(me.position, (Monsters.Sporecap, yaw, 6f));
+            Transform? cap = null;
+            float until = Time.realtimeSinceStartup + 3f;
+            yield return (Func<bool>)(() => (cap = Newest(Monsters.Sporecap, me.position, before)) != null || Time.realtimeSinceStartup > until);
+            if (!Check(cap != null, "sporecap burst: the test Sporecap spawned")) yield break;
+            if (closeUps) Api!.GetMethod("CloseUp")!.Invoke(null, new object[] { (me.position + cap!.position) * 0.5f, CloseDistance + 2f });
+            until = Time.realtimeSinceStartup + 15f;
+            yield return (Func<bool>)(() => SporecapBurst.WindUps > wind0 || Time.realtimeSinceStartup > until);
+            Check(SporecapBurst.WindUps > wind0, "a Sporecap next to the player starts its wind-up");
+            foreach (var x in WaitReal(0.45f)) yield return x;
+            Check(DangerCircle.Visible("Sporecap_BurstWarning") > 0, $"its blast warning circle is on screen ({DangerCircle.Visible("Sporecap_BurstWarning")})");
+            Capture("sporecap-burst-windup");
+            until = Time.realtimeSinceStartup + 3f;
+            yield return (Func<bool>)(() => SporecapBurst.Bursts > bursts0 || Time.realtimeSinceStartup > until);
+            yield return null;
+            Capture("sporecap-burst-blast");
+            Check(SporecapBurst.Bursts > bursts0, $"it bursts ({SporecapBurst.Bursts - bursts0})");
+            until = Time.realtimeSinceStartup + 3f;
+            yield return (Func<bool>)(() => SporeCloud.Bursts > clouds0 || Time.realtimeSinceStartup > until);
+            Check(SporeCloud.Bursts > clouds0, "the burst leaves its spore cloud");
+            foreach (var x in WaitReal(0.6f)) yield return x;
+            Capture("sporecap-burst-cloud");
+
+            // 2) one killed during its wind-up: no blast, only the cloud
+            ClearEnemies();
+            foreach (var x in WaitReal(0.5f)) yield return x;
+            int cancel0 = SporecapBurst.Cancelled;
+            wind0 = SporecapBurst.WindUps;
+            bursts0 = SporecapBurst.Bursts;
+            before = Existing();
+            SpawnTough(me.position, (Monsters.Sporecap, OpenYaw(me.position, 240f, 6f), 6f));
+            until = Time.realtimeSinceStartup + 3f;
+            yield return (Func<bool>)(() => (cap = Newest(Monsters.Sporecap, me.position, before)) != null || Time.realtimeSinceStartup > until);
+            until = Time.realtimeSinceStartup + 15f;
+            yield return (Func<bool>)(() => SporecapBurst.WindUps > wind0 || Time.realtimeSinceStartup > until);
+            foreach (var x in WaitReal(0.2f)) yield return x;
+            var hc = cap != null && !cap.WasCollected ? cap.GetComponent<EnemyHealthContainer>() : null;
+            if (hc != null) hc.HealthDepleted(false);
+            foreach (var x in WaitReal(1.5f)) yield return x;
+            Check(SporecapBurst.Cancelled > cancel0 && SporecapBurst.Bursts == bursts0,
+                $"killed during its wind-up it does not burst (cancelled {SporecapBurst.Cancelled - cancel0}, bursts {SporecapBurst.Bursts - bursts0})");
+        }
+        finally
+        {
+            if (closeUps) CloseUpOff();
+        }
     }
 
     // ---- 725: the frog's movement against the frame its clip shows, one hop and one leap, normal speed and slowed
