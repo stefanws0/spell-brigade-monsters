@@ -67,6 +67,11 @@ internal static class FrogMotion
         public float Phase;                // hop loop phase 0..1 the shader shows
         public double LeapClip0;           // Clip when the leap clip's frame 0 showed
         public float PendingSince;
+
+        // the hitbox (root) pinned under the model from push-off until the game's own root has caught up after landing
+        public bool Pin;
+        public Vector3 PinAt;
+        public float PinUntil;
     }
 
     private static readonly int OffsetId = Shader.PropertyToID("_AnimationOffset");
@@ -183,6 +188,7 @@ internal static class FrogMotion
         f.HasSample = false;
         f.HasDrawn = false;
         f.HasFrame = false;
+        f.Pin = false;
         f.Track.Clear();
         f.HoldUntil = 0f;
         f.TurnStart = -10f;
@@ -274,6 +280,7 @@ internal static class FrogMotion
                     if (_deathLogs++ < 3) ModLog.Info($"Leapling died {(f.Playing ? "mid-leap" : f.Pending ? "before its leap started" : "just after landing")}: its landing warning is removed.");
                     ClearWarnings(f);
                     if (f.Playing) EndLeap(f, f.VisRoot.TransformPoint(f.BaseLocal), now);
+                    f.Pin = false;
                     f.Pending = false;
                 }
 
@@ -346,6 +353,12 @@ internal static class FrogMotion
                         var full = f.To - f.From;
                         full.y = 0f;
                         Trace.Append($"{frame}:{p:0.00}:{(full.magnitude > 0.01f ? Vector3.Dot(rd, full.normalized) / full.magnitude : 0f):0.00} ");
+                    }
+
+                    if (u >= HopMotion.Leap.PushStart)
+                    {
+                        f.Pin = true;
+                        f.PinAt = air - lift;
                     }
 
                     f.Visual.SetPositionAndRotation(air, f.Facing);
@@ -585,6 +598,12 @@ internal static class FrogMotion
         f.MainRenderer.enabled = true;
         f.LeapRenderer.enabled = false;
         ClearWarnings(f);
+        if (f.Pin)
+        {
+            f.PinAt = f.To - (f.VisRoot.TransformPoint(f.BaseLocal) - f.Root.position);
+            f.PinUntil = now + 1f;
+        }
+
         float u = f.Phase;
         float lag = (u - HopMotion.Hop.Progress(u) + Lead) * HopMotion.Period;
         var sample = f.Track.At(f.Clip - lag) + (home - f.Root.position);
@@ -599,6 +618,46 @@ internal static class FrogMotion
         f.TurnStart = now;
         if (_seen <= 3) f.CheckAt = now + 0.5f;
     }
+
+    /// <summary>
+    /// After every Update: the game draws an enemy's root (its hitbox) chasing a navigator snapshot from a moment ago,
+    /// with smoothing (rounds 45-47: the hitbox at 45-55 % of the way when the model touched down, whatever the
+    /// navigator did). During a leap the root is put right under the model instead, on every peer, from push-off;
+    /// after landing it stays on the landing spot until the game's own root update stops pulling it away (its navigator
+    /// is there too), at most 1 s.
+    /// </summary>
+    public static void LateTick()
+    {
+        if (Frogs.Count == 0) return;
+        float now = Time.time;
+        foreach (var f in Frogs.Values)
+        {
+            if (!f.Pin) continue;
+            if (f.Root == null || f.Root.WasCollected || !f.Root.gameObject.activeInHierarchy)
+            {
+                f.Pin = false;
+                continue;
+            }
+
+            var game = f.Root.position; // where the game's own update put it this frame
+            if (!f.Playing)
+            {
+                var pull = game - f.PinAt;
+                pull.y = 0f;
+                if (now >= f.PinUntil || (now - f.LeapEndedAt > 0.1f && pull.magnitude < 0.01f))
+                {
+                    f.Pin = false;
+                    PinsReleased++;
+                    if (PinsReleased <= 3) ModLog.Info($"Leapling hitbox released {now - f.LeapEndedAt:0.00} s after landing (game pull {pull.magnitude:0.000} m/frame).");
+                    continue;
+                }
+            }
+
+            f.Root.position = new Vector3(f.PinAt.x, game.y, f.PinAt.z);
+        }
+    }
+
+    public static int PinsReleased { get; private set; }
 
     // ---- for the self-test
     private static Frog? _traceFrog;

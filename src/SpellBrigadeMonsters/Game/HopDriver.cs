@@ -223,25 +223,10 @@ internal static class HopDriver
 
         if (u < 0.92)
         {
-            // where the arc puts the model now (same curve FrogMotion draws). Every peer, the host too, draws the
-            // hitbox trailing the navigator (snapshot interpolation; round 45: hitbox 45 % of the way at touch-down).
-            // Closed loop on the DRAWN hitbox: the navigator is sent ahead by however far the hitbox trails, so the
-            // hitbox follows the model's arc (round 46's fixed 0.6 s lead sent it off during the crouch).
+            // where the arc puts the model now (same curve FrogMotion draws); FrogMotion pins the drawn hitbox under
+            // the model on every peer, the navigator just has to be there too
             float share = HopMotion.Leap.Progress((float)Math.Min(u, airEnd));
-            var want = Vector3.Lerp(h.From, h.Target, share);
-            var trail = want - nav.transform.position;
-            trail.y = 0f;
-            var dir = h.Target - h.From;
-            dir.y = 0f;
-            float len = dir.magnitude;
-            var goal = want + trail;
-            if (len > 0.01f)
-            {
-                dir /= len;
-                float ahead = Mathf.Clamp(Vector3.Dot(goal - h.From, dir), 0f, len);
-                goal = h.From + dir * ahead;
-            }
-
+            var goal = Vector3.Lerp(h.From, h.Target, share);
             var at = nav.GetNavigatorPosition();
             var gap = goal - at;
             gap.y = 0f;

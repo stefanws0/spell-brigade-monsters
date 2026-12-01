@@ -103,6 +103,15 @@ public class MonstersRunner : MonoBehaviour
         {
             ModLog.ErrorThrottled("upright", ex, Time.realtimeSinceStartup);
         }
+
+        try
+        {
+            FrogMotion.LateTick();
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("frog-late", ex, Time.realtimeSinceStartup);
+        }
     }
 
     /// <summary>Marks a normal quit, so the next start can tell a crash from a clean exit.</summary>
