@@ -28,6 +28,8 @@ internal static class HopDriver
         public int Tries;
         public Vector3 From;
         public float Wanted;
+        public float OrderedAt;
+        public float LastU;
     }
 
     private static readonly Dictionary<IntPtr, Hopper> Hoppers = new();
@@ -132,7 +134,9 @@ internal static class HopDriver
         LeapNet.Broadcast(order);
         h.Leaping = true;
         h.Locked = h.Landed = false;
-        h.Start = start; // this frog's next hop-loop start (its animation offset), at most 0.7 s away
+        h.Start = start; // this frog's next hop-loop start (estimate; the leap starts when its clip gets there)
+        h.OrderedAt = now;
+        h.LastU = -1f;
         h.Target = target;
         h.Number = ++_leaps;
         if (h.Number <= 3) ModLog.Info($"Leap {h.Number}: a Leapling charges up to leap {length:0.0} m (after walking about {walk:0.0} m) at a player {d:0.0} m away.");
@@ -141,9 +145,40 @@ internal static class HopDriver
     private static void Continue(Hopper h, double t, float now)
     {
         if (Time.deltaTime <= 0f || Time.timeScale <= 0f) return; // paused (level-up shop): nothing moves
-        double u = (t - h.Start) / HopMotion.LeapSeconds;
         var nav = h.Nav;
-        if (u < 0) return; // walking on until the clip starts
+        // how far the frog's leap clip has played (FrogMotion follows the frame the shader shows, slowed or frozen
+        // included), so the hitbox moves in step with the model and its clip, not by a separate timer
+        double u = FrogMotion.LeapProgress(nav.NetworkObjectId);
+        if (u < 0)
+        {
+            if (now - h.OrderedAt > 3f)
+            {
+                // stayed frozen and never reached its loop start: give the leap up
+                FrogMotion.Cancel(nav.NetworkObjectId);
+                h.Leaping = false;
+                Unlock(h);
+                h.NextLeapAt = now + NextCooldown();
+            }
+
+            return; // walking on until the clip starts
+        }
+
+        if (u > 1.5)
+        {
+            // the leap is over on screen (landed, called off or the frog died): finish here too
+            if (h.LastU < 0f)
+            {
+                // it never started (the frog died or stayed frozen before its loop start)
+                h.Leaping = false;
+                Unlock(h);
+                h.NextLeapAt = now + NextCooldown();
+                return;
+            }
+
+            u = 1.0;
+        }
+
+        h.LastU = (float)u;
         if (u < HopMotion.Leap.PushStart)
         {
             if (!h.Locked)

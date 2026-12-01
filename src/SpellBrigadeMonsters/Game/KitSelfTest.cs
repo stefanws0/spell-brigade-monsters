@@ -41,6 +41,7 @@ internal static class KitSelfTest
             add.Invoke(null, new object[] { Mod, "spawn Leaplings + Shellsnail", 700, (Func<IEnumerator>)Spawn });
             add.Invoke(null, new object[] { Mod, "Leapling hop-and-stop", 710, (Func<IEnumerator>)Hop });
             add.Invoke(null, new object[] { Mod, "Leapling charge-up leap", 720, (Func<IEnumerator>)Leap });
+            add.Invoke(null, new object[] { Mod, "Leapling moves in step with its clip, frame by frame (normal and slowed)", 725, (Func<IEnumerator>)ClipSync });
             add.Invoke(null, new object[] { Mod, "Shellsnail trail fades", 730, (Func<IEnumerator>)Trail });
             add.Invoke(null, new object[] { Mod, "Spine Urchin shoots a fan of spines", 740, (Func<IEnumerator>)UrchinShoots });
             add.Invoke(null, new object[] { Mod, "Sporecap walks and leaves a spore cloud", 750, (Func<IEnumerator>)SporecapCloud });
@@ -507,6 +508,213 @@ internal static class KitSelfTest
         }
 
         Capture(label);
+    }
+
+    // ---- 725: the frog's movement against the frame its clip shows, one hop and one leap, normal speed and slowed
+    // (Stefan 1 Dec: "the frogs are still not synced with their animation"). Each shot pauses the game (time scale 0)
+    // on the exact frame, so the picture and the logged numbers are the same moment.
+
+    private static IEnumerable WaitReal(float seconds)
+    {
+        float until = Time.realtimeSinceStartup + seconds;
+        yield return (Func<bool>)(() => Time.realtimeSinceStartup >= until);
+    }
+
+    private static string SyncLine(Transform frog)
+    {
+        if (!FrogMotion.Info(frog, out var fps, out var baseFps, out var phase, out var leapU, out var leapFrame, out var model, out var hit, out var from, out var to))
+            return "frog gone";
+        var gap = model - hit;
+        gap.y = 0f;
+        if (leapU >= 0f)
+        {
+            var whole = to - from;
+            whole.y = 0f;
+            var m = model - from;
+            var r = hit - from;
+            m.y = r.y = 0f;
+            float len = Mathf.Max(0.01f, whole.magnitude);
+            return $"LEAP clip frame {leapFrame:0.0}/56 (u {leapU:0.00}, expected model share {HopMotion.Leap.Progress(leapU):0.00}), model share {Vector3.Dot(m, whole.normalized) / len:0.00}, " +
+                   $"hitbox share {Vector3.Dot(r, whole.normalized) / len:0.00}, model height {model.y - from.y:0.00} m, clip {fps:0.#}/{baseFps:0.#} fps";
+        }
+
+        return $"HOP clip frame {phase * HopMotion.HopFrames:0.0}/28 (phase {phase:0.00}: {(phase < HopMotion.PushStart ? "sitting" : phase < HopMotion.AirStart ? "push-off" : phase < HopMotion.AirEnd ? "in the air" : phase < HopMotion.SlideEnd ? "landing" : "sitting")}, " +
+               $"expected share of the hop {HopMotion.Hop.Progress(phase):0.00}), model {gap.magnitude:0.00} m from its hitbox, clip {fps:0.#}/{baseFps:0.#} fps";
+    }
+
+    /// <summary>Pauses on this frame, logs the numbers, takes the shot, resumes.</summary>
+    private static IEnumerable FrozenShot(Transform frog, string label)
+    {
+        float scale = Time.timeScale;
+        Time.timeScale = 0f;
+        try
+        {
+            Mark($"{label}: {SyncLine(frog)}");
+            Capture(label);
+            foreach (var x in WaitReal(0.4f)) yield return x;
+        }
+        finally
+        {
+            Time.timeScale = scale > 0f ? scale : 1f;
+        }
+    }
+
+    private static IEnumerable HopShots(Transform frog, string tag, float limit)
+    {
+        // six shots across ONE hop loop: wait for the loop start, then for each phase
+        float until = Time.realtimeSinceStartup + limit;
+        float Ph() => FrogMotion.Info(frog, out _, out _, out var ph, out _, out _, out _, out _, out _, out _) ? ph : -1f;
+        yield return (Func<bool>)(() => Ph() < 0.05f || Time.realtimeSinceStartup > until);
+        foreach (var target in new[] { 0.1f, 0.25f, 0.4f, 0.55f, 0.7f, 0.9f })
+        {
+            yield return (Func<bool>)(() => Ph() >= target || Ph() < 0f || Time.realtimeSinceStartup > until);
+            foreach (var x in FrozenShot(frog, $"sync-hop-{tag}-{(int)(target * 100):00}")) yield return x;
+        }
+    }
+
+    private static IEnumerable LeapShots(Transform frog, string tag, bool slowMidLeap)
+    {
+        int begun = FrogMotion.LeapsBegun;
+        float until = Time.realtimeSinceStartup + 8f;
+        HopDriver.LeapSoon();
+        float U() => FrogMotion.Info(frog, out _, out _, out _, out var u, out _, out _, out _, out _, out _) ? u : -2f;
+        yield return (Func<bool>)(() => U() >= 0f || Time.realtimeSinceStartup > until);
+        if (U() < 0f)
+        {
+            Check(false, $"sync-leap-{tag}: the test frog leapt");
+            yield break;
+        }
+
+        HopDriver.TestHold = true;
+        if (slowMidLeap)
+        {
+            Slow(true);
+            Mark($"sync-leap-{tag}: slowed at leap u {U():0.00} (game slow {_syncNav?.CurrentSlowdown ?? 0f:0.00}, speed x{_syncNav?.GetSpeedMultiplier() ?? 0f:0.00})");
+        }
+
+        until = Time.realtimeSinceStartup + 8f;
+        foreach (var target in new[] { 0.2f, 0.42f, 0.5f, 0.6f, 0.72f, 0.84f })
+        {
+            yield return (Func<bool>)(() => U() >= target || U() < 0f || Time.realtimeSinceStartup > until);
+            if (U() < 0f) break;
+            foreach (var x in FrozenShot(frog, $"sync-leap-{tag}-{(int)(target * 100):00}")) yield return x;
+            if (FrogMotion.Info(frog, out _, out _, out _, out var u, out var lf, out var model, out _, out var from, out var to) && u >= 0f)
+            {
+                var whole = to - from;
+                whole.y = 0f;
+                var m = model - from;
+                m.y = 0f;
+                float share = whole.magnitude > 0.5f ? Vector3.Dot(m, whole.normalized) / whole.magnitude : HopMotion.Leap.Progress(u);
+                LeapErrors.Add(Mathf.Abs(share - HopMotion.Leap.Progress(u)));
+                LeapFrameErrors.Add(Mathf.Abs(lf - u * HopMotion.LeapFrames));
+            }
+        }
+
+        yield return (Func<bool>)(() => U() < 0f || Time.realtimeSinceStartup > until);
+    }
+
+    private static readonly System.Collections.Generic.List<float> LeapErrors = new(), LeapFrameErrors = new();
+
+    private static Transform? _syncFrog;
+    private static EnemyNavigationController? _syncNav;
+
+    /// <summary>Empties the arena and spawns one fresh frog 9 m out (walking in, so it hops and can leap), filmed up close.</summary>
+    private static IEnumerable NewFrog(Transform me, float preferredYaw)
+    {
+        _syncFrog = null;
+        _syncNav = null;
+        CloseUpOff();
+        ClearEnemies();
+        foreach (var x in WaitReal(0.5f)) yield return x;
+        var before = Existing();
+        float yaw = OpenYaw(me.position, preferredYaw, 9f);
+        SpawnTough(me.position, (Monsters.Leapling, yaw, 9f));
+        Transform? frog = null;
+        float until = Time.realtimeSinceStartup + 3f;
+        yield return (Func<bool>)(() => ((frog = Newest(Monsters.Leapling, me.position, before)) != null
+                                         && FrogMotion.Info(frog, out _, out _, out _, out _, out _, out _, out _, out _, out _)) || Time.realtimeSinceStartup > until);
+        if (frog == null || !FrogMotion.Info(frog, out _, out _, out _, out _, out _, out _, out _, out _, out _)) yield break;
+        var enemy = frog.GetComponent<Enemy>();
+        Follow(enemy != null && enemy.visualsRoot != null ? enemy.visualsRoot : frog, CloseDistance);
+        _syncFrog = frog;
+        _syncNav = frog.GetComponent<EnemyNavigationController>();
+        foreach (var x in WaitReal(0.4f)) yield return x;
+    }
+
+    private static void Slow(bool on)
+    {
+        if (_syncNav == null || _syncNav.WasCollected) return;
+        _slowSource ??= new GameObject("SBM_SelfTestSlow");
+        if (on) _syncNav.AddOrUpdateSlowDownStack(_slowSource, 0.5f);
+        else _syncNav.RemoveSlowDownStack(_slowSource);
+    }
+
+    private static GameObject? _slowSource;
+
+    private static IEnumerator ClipSync()
+    {
+        var me = LocalPlayer();
+        if (me == null) throw new InvalidOperationException("no local player");
+        if (Api?.GetMethod("CloseUpFollow") == null)
+        {
+            Mark("clip sync skipped: this test kit has no close-up camera");
+            yield break;
+        }
+
+        Quiet(true);
+        Api?.GetMethod("HideLootBeams")?.Invoke(null, new object[] { true });
+        HopDriver.TestHold = true;
+        LeapErrors.Clear();
+        LeapFrameErrors.Clear();
+        try
+        {
+            // normal speed: one hop loop, then the share of model movement that falls on the clip's air frames
+            foreach (var x in NewFrog(me, 300f)) yield return x;
+            if (!Check(_syncFrog != null, "clip sync: a fresh test frog is tracked")) yield break;
+            FrogMotion.MovedInAir = FrogMotion.MovedSitting = 0f;
+            foreach (var x in HopShots(_syncFrog!, "normal", 3f)) yield return x;
+            foreach (var x in WaitReal(0.7f)) yield return x;
+            float airN = FrogMotion.MovedInAir, sitN = FrogMotion.MovedSitting;
+            Mark($"clip sync normal: model moved {airN:0.00} m on air frames, {sitN:0.00} m on sitting frames");
+            Check(airN > 0.5f && sitN <= 0.12f * (airN + sitN), $"normal speed: the frog moves only while its clip shows it in the air ({airN:0.00} m air, {sitN:0.00} m sitting)");
+
+            // slowed by the game's own slow (what ice, time slows etc. use): the clip plays slower, and so must the hop
+            foreach (var x in NewFrog(me, 300f)) yield return x;
+            if (!Check(_syncFrog != null, "clip sync: a second test frog is tracked")) yield break;
+            FrogMotion.Info(_syncFrog, out var fps0, out var baseFps, out _, out _, out _, out _, out _, out _, out _);
+            Slow(true);
+            foreach (var x in WaitReal(0.3f)) yield return x;
+            FrogMotion.Info(_syncFrog, out var fps1, out _, out _, out _, out _, out _, out _, out _, out _);
+            Mark($"clip sync: game slow {_syncNav!.CurrentSlowdown:0.00}, speed x{_syncNav.GetSpeedMultiplier():0.00}, clip {fps0:0.#} -> {fps1:0.#} fps (normal {baseFps:0.#})");
+            Check(fps1 < baseFps * 0.9f, $"the game's slow slows the frog's clip and the mod sees it ({fps0:0.#} -> {fps1:0.#} fps)");
+            FrogMotion.MovedInAir = FrogMotion.MovedSitting = 0f;
+            foreach (var x in HopShots(_syncFrog!, "slowed", 5f)) yield return x;
+            foreach (var x in WaitReal(1.2f)) yield return x;
+            float airS = FrogMotion.MovedInAir, sitS = FrogMotion.MovedSitting;
+            Mark($"clip sync slowed: model moved {airS:0.00} m on air frames, {sitS:0.00} m on sitting frames");
+            Check(airS > 0.3f && sitS <= 0.12f * (airS + sitS), $"slowed: the frog still moves only while its clip shows it in the air ({airS:0.00} m air, {sitS:0.00} m sitting)");
+            Slow(false);
+
+            // a leap at normal speed, and one slowed just after the crouch starts (each with a fresh frog 9 m out)
+            foreach (var x in NewFrog(me, 300f)) yield return x;
+            if (_syncFrog != null) foreach (var x in LeapShots(_syncFrog, "normal", false)) yield return x;
+            foreach (var x in NewFrog(me, 300f)) yield return x;
+            if (_syncFrog != null) foreach (var x in LeapShots(_syncFrog, "slowed", true)) yield return x;
+            Slow(false);
+            float worst = 0f, worstFrame = 0f;
+            foreach (var e in LeapErrors) worst = Mathf.Max(worst, e);
+            foreach (var e in LeapFrameErrors) worstFrame = Mathf.Max(worstFrame, e);
+            Check(LeapErrors.Count >= 8, $"leap shots taken ({LeapErrors.Count})");
+            Check(worstFrame < 0.6f, $"the leap clip shows the frame its clock says (worst {worstFrame:0.00} frames off)");
+            Check(worst < 0.08f, $"the leaping model is where its clip frame puts it (worst {worst:0.00} of the way off)");
+        }
+        finally
+        {
+            Slow(false);
+            Time.timeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
+            HopDriver.TestHold = false;
+            CloseUpOff();
+        }
     }
 
     private static Vector3 Around(Vector3 at, float yaw, float distance) => at + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * distance;

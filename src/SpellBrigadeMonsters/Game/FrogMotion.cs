@@ -36,7 +36,6 @@ internal static class FrogMotion
         public bool Pending, Playing;
         public double Start;
         public Vector3 From, To;
-        public float LeapOffset;
         public bool DustDone;
         public float LeapU;
         public Quaternion Facing;
@@ -54,6 +53,20 @@ internal static class FrogMotion
         // renderer's property block), so each frog's clip runs shifted by this many frames
         public float AnimOffset;
         public float OffsetReadAt = -10f;
+
+        // the clip clock (Stefan 1 Dec: "still not synced with their animation"): the game slows or stops a mob's
+        // vertex animation when the mob is slowed or frozen (VertexAnimationSpeedHandler changes _Framerate and keeps
+        // the frame continuous through _AnimationOffset). The model's movement used a fixed 40 fps, so a slowed frog
+        // moved on while its clip lagged. Now the frame the shader shows is read from the renderer every frame and
+        // both the hop movement and the leap (clip and movement) run on how far that frame has advanced.
+        public float BaseFps = HopMotion.Framerate;
+        public double Frame, PrevFrame;    // the hop clip frame the shader shows (not wrapped)
+        public bool HasFrame;
+        public double Clip;                // clip seconds (at the clip's own 40 fps) this frog has lived through
+        public float Fps;                  // the main clip's framerate now (40 normal, less when slowed, 0 frozen)
+        public float Phase;                // hop loop phase 0..1 the shader shows
+        public double LeapClip0;           // Clip when the leap clip's frame 0 showed
+        public float PendingSince;
     }
 
     private static readonly int OffsetId = Shader.PropertyToID("_AnimationOffset");
@@ -61,27 +74,40 @@ internal static class FrogMotion
     private static readonly int FramerateId = Shader.PropertyToID("_Framerate");
     private static MaterialPropertyBlock? _mpb;
 
-    private static float ReadOffset(Renderer r)
+    /// <summary>
+    /// Reads the hop clip frame the shader shows now (time x _Framerate + _AnimationOffset, from the renderer's
+    /// property block, where the game's speed handler writes them) and advances the frog's clip clock by it.
+    /// </summary>
+    private static void ReadClip(Frog f, double t)
     {
         _mpb ??= new MaterialPropertyBlock();
-        r.GetPropertyBlock(_mpb);
-        return _mpb.GetFloat(OffsetId);
-    }
+        f.MainRenderer.GetPropertyBlock(_mpb);
+        float fps = _mpb.HasFloat(FramerateId) ? _mpb.GetFloat(FramerateId) : f.BaseFps;
+        float off = _mpb.HasFloat(OffsetId) ? _mpb.GetFloat(OffsetId) : 0f;
+        if (fps < 0f) fps = 0f;
+        double frame = t * fps + off;
+        if (f.HasFrame)
+        {
+            double d = frame - f.Frame;
+            // a new offset from the game (pool reuse, spawn) makes the clip jump: the clock only counts real play
+            if (d < 0 || d > 8) { d = Math.Max(0f, Time.deltaTime) * fps; ClockJumps++; }
+            f.Clip += d / HopMotion.Framerate;
+        }
 
-    /// <summary>The frog's offset in seconds of shader time: its clip frame is (time + this) x framerate.</summary>
-    private static double Shift(Frog f) => f.AnimOffset / HopMotion.Framerate;
-
-    private static void RefreshOffset(Frog f, float now)
-    {
-        if (now - f.OffsetReadAt < 1f) return;
-        f.OffsetReadAt = now;
-        float off = ReadOffset(f.MainRenderer);
-        if (Math.Abs(off - f.AnimOffset) > 1e-3f && _offsetLogs++ < 4)
-            ModLog.Info($"Leapling animation offset {off:0.###} (frames; Enemy.ShaderAnimationOffset id {Enemy.ShaderAnimationOffset}).");
+        if (Math.Abs(fps - f.Fps) > 0.5f && _speedLogs++ < 6)
+            ModLog.Info($"Leapling clip speed {fps:0.#} fps (normal {f.BaseFps:0.#}): {(fps < 0.5f ? "frozen" : fps < f.BaseFps - 0.5f ? "slowed" : "normal")}; its hop and leap follow the clip.");
+        f.PrevFrame = f.HasFrame ? f.Frame : frame;
+        f.Frame = frame;
+        f.HasFrame = true;
+        f.Fps = fps;
         f.AnimOffset = off;
+        double w = frame / HopMotion.HopFrames;
+        f.Phase = (float)(w - Math.Floor(w));
     }
 
-    private static int _offsetLogs, _deathLogs;
+    private static int _speedLogs;
+
+    private static int _deathLogs;
 
     private const float MaxOffset = 1.5f;       // the model never trails its hitbox by more than this while hopping
     private static readonly float Lead = 1f - HopMotion.SlideEnd; // the model lags least on landing
@@ -118,6 +144,8 @@ internal static class FrogMotion
                 BaseLocal = Vector3.zero, BaseLocalRot = visual.localRotation,
             };
             f.Health = __instance.GetComponent<HealthContainer>();
+            var mat = f.MainRenderer != null ? f.MainRenderer.sharedMaterial : null;
+            if (mat != null && mat.HasProperty(FramerateId) && mat.GetFloat(FramerateId) > 1f) f.BaseFps = mat.GetFloat(FramerateId);
             Reset(f);
             Frogs[__instance.Pointer] = f;
             ById[f.NetId] = f;
@@ -154,6 +182,7 @@ internal static class FrogMotion
         f.Offset = Vector3.zero;
         f.HasSample = false;
         f.HasDrawn = false;
+        f.HasFrame = false;
         f.Track.Clear();
         f.HoldUntil = 0f;
         f.TurnStart = -10f;
@@ -179,12 +208,28 @@ internal static class FrogMotion
     /// </summary>
     public static double PlanStart(ulong networkObjectId)
     {
-        if (!ById.TryGetValue(networkObjectId, out var f) || f.Playing || f.Pending) return -1;
-        RefreshOffset(f, -100f);
-        f.OffsetReadAt = Time.time;
-        double sh = Shift(f);
-        // a little ahead, so the clip swap never lands mid-frame late
-        return HopMotion.NextClipStart(ShaderClock.Now + sh + 0.02, HopMotion.Period) - sh;
+        if (!ById.TryGetValue(networkObjectId, out var f) || f.Playing || f.Pending || !f.HasFrame) return -1;
+        if (f.Fps < 1f) return -1; // frozen: its clip does not reach a loop start
+        double left = (1.0 - f.Phase) * HopMotion.HopFrames / f.Fps;
+        return ShaderClock.Now + left;
+    }
+
+    /// <summary>
+    /// Host steering (HopDriver): the share of the leap clip this frog's model has played (0..1), -1 while it waits for
+    /// its hop loop to start the leap, 2 when it is not leaping (landed, called off, dead, unknown).
+    /// </summary>
+    public static float LeapProgress(ulong networkObjectId)
+    {
+        if (!ById.TryGetValue(networkObjectId, out var f)) return 2f;
+        if (f.Pending) return -1f;
+        return f.Playing ? Mathf.Clamp01(f.LeapU) : 2f;
+    }
+
+    /// <summary>Calls a waiting leap off (the host gave up on it: the frog stayed frozen).</summary>
+    public static void Cancel(ulong networkObjectId)
+    {
+        if (!ById.TryGetValue(networkObjectId, out var f) || !f.Pending) return;
+        f.Pending = false;
     }
 
     /// <summary>start: the shader time the frog's leap clip starts (see PlanStart).</summary>
@@ -192,13 +237,11 @@ internal static class FrogMotion
     {
         start = PlanStart(order.NetworkObjectId);
         if (start < 0 || !ById.TryGetValue(order.NetworkObjectId, out var f)) return false;
+        // the leap clip takes over on the frame the hop loop starts again (frame 0 of both clips is the same crouch)
         f.Start = start;
-        // the leap clip's own offset: its frame 0 (the crouch, same pose as the hop's frame 0) shows exactly at Start
-        double off = -start * HopMotion.Framerate % HopMotion.LeapFrames;
-        f.LeapOffset = (float)(off < 0 ? off + HopMotion.LeapFrames : off);
         f.To = new Vector3(order.X, order.Y, order.Z);
         f.Pending = true;
-        start = f.Start;
+        f.PendingSince = Time.time;
         return true;
     }
 
@@ -233,23 +276,32 @@ internal static class FrogMotion
                 continue;
             }
 
-            if (!f.Pending && !f.Playing) RefreshOffset(f, now);
-            float phase = HopMotion.Phase(t, HopMotion.Framerate, HopMotion.HopFrames, f.AnimOffset);
+            ReadClip(f, t);
+            float phase = f.Phase;
             float progress = HopMotion.Hop.Progress(phase);
             var root = f.Root.position;
-            f.Track.Add(t, root);
+            f.Track.Add(f.Clip, root);
             var home = f.VisRoot.TransformPoint(f.BaseLocal); // where the game would draw the model
             var lift = home - root;                          // the model's offset from its root (0 for our prefab)
 
-            if (f.Pending && t >= f.Start) BeginLeap(f, lift);
+            if (f.Pending)
+            {
+                // the hop loop the shader shows just started again: the leap clip takes over from this very frame
+                if (Math.Floor(f.Frame / HopMotion.HopFrames) > Math.Floor(f.PrevFrame / HopMotion.HopFrames)) BeginLeap(f, lift);
+                else if (now - f.PendingSince > 3f) f.Pending = false; // frozen too long: the host gives up too
+            }
+
             if (f.Playing)
             {
-                float u = (float)((t - f.Start) / HopMotion.LeapSeconds);
+                float leapFrame = (float)((f.Clip - f.LeapClip0) * HopMotion.Framerate);
+                float u = leapFrame / HopMotion.LeapFrames;
                 f.LeapU = u;
+                SetLeapFrame(f, Mathf.Min(leapFrame, HopMotion.LeapFrames - 0.01f));
                 if (!f.DustDone && u >= HopMotion.Leap.AirEnd)
                 {
                     // the payoff: a dust ring bursts out where it lands
                     f.DustDone = true;
+                    ClearWarnings(f); // landed: the warning and shadow go now, however long the leap took
                     Fx.Spawn("Leapling_LandingDust", Fx.Transparent("dust", Fx.RingTex), f.To, new Color(0.96f, 0.88f, 0.74f, 0.9f),
                         0.45f, 0.5f * f.Visual.localScale.x, 2.4f * f.Visual.localScale.x, fadeIn: 0.02f, fadeOut: 0.3f);
                 }
@@ -282,7 +334,9 @@ internal static class FrogMotion
                     {
                         // shader frame the leap model shows now, share of the way the model has travelled, and how
                         // far the hitbox (root) has come: the frame should be mid-air (about 19-33) while it travels
-                        int frame = (int)Math.Floor((t * HopMotion.Framerate + f.LeapOffset) % HopMotion.LeapFrames);
+                        _mpb ??= new MaterialPropertyBlock();
+                        f.LeapRenderer.GetPropertyBlock(_mpb);
+                        int frame = (int)Math.Floor(_mpb.GetFloat(OffsetId)); // what the leap renderer is told to show
                         var rd = f.Root.position - f.From;
                         rd.y = 0f;
                         var full = f.To - f.From;
@@ -306,7 +360,7 @@ internal static class FrogMotion
 
             // hop: draw the root's position from a moment ago that only advances during the hop
             float lag = (phase - progress + Lead) * HopMotion.Period;
-            var sample = f.Track.At(t - lag) + lift;
+            var sample = f.Track.At(f.Clip - lag) + lift;
             if (!f.HasSample)
             {
                 f.LastSample = sample;
@@ -362,6 +416,15 @@ internal static class FrogMotion
                 }
             }
 
+            if (f.HasDrawn && !leapNear)
+            {
+                // self-test: how much the hop model moves while the clip shows it in the air vs sitting
+                var mv = pos - f.Drawn;
+                mv.y = 0f;
+                if (phase >= HopMotion.PushStart - 0.02f && phase <= HopMotion.SlideEnd + 0.02f) MovedInAir += mv.magnitude;
+                else MovedSitting += mv.magnitude;
+            }
+
             f.Drawn = pos;
             f.HasDrawn = true;
             f.Visual.SetPositionAndRotation(pos, rot);
@@ -385,6 +448,17 @@ internal static class FrogMotion
         Gone.Clear();
     }
 
+    /// <summary>The leap renderer shows exactly this frame (its framerate 0, the frame in its offset).</summary>
+    private static void SetLeapFrame(Frog f, float frame)
+    {
+        _mpb ??= new MaterialPropertyBlock();
+        f.LeapRenderer.GetPropertyBlock(_mpb);
+        _mpb.SetFloat(FramerateId, 0f);
+        _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
+        _mpb.SetFloat(OffsetId, Mathf.Clamp(frame, 0f, HopMotion.LeapFrames - 0.01f));
+        f.LeapRenderer.SetPropertyBlock(_mpb);
+    }
+
     private static void BeginLeap(Frog f, Vector3 lift)
     {
         f.Pending = false;
@@ -399,12 +473,11 @@ internal static class FrogMotion
         f.LeapVisual.localScale = f.Visual.localScale;
         // the leap clip's own offset (frame 0 at Start, see Order) and frame count (the main model's block may
         // carry the hop's)
-        _mpb ??= new MaterialPropertyBlock();
-        f.LeapRenderer.GetPropertyBlock(_mpb);
-        _mpb.SetFloat(OffsetId, f.LeapOffset);
-        _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
-        _mpb.SetFloat(FramerateId, HopMotion.Framerate);
-        f.LeapRenderer.SetPropertyBlock(_mpb);
+        // the frames past the loop start this frame already shows: the leap clip shows the same (frame 0 = same crouch)
+        double into = f.Frame - Math.Floor(f.Frame / HopMotion.HopFrames) * HopMotion.HopFrames;
+        f.LeapClip0 = f.Clip - into / HopMotion.Framerate;
+        f.LeapU = (float)(into / HopMotion.LeapFrames);
+        SetLeapFrame(f, (float)into);
         f.LeapRenderer.enabled = true;
         f.MainRenderer.enabled = false;
         f.AbortChecked = false;
@@ -428,7 +501,9 @@ internal static class FrogMotion
         f.DustDone = false;
         f.LeapU = 0f;
         float s = f.Visual.localScale.x;
-        float untilLand = HopMotion.Leap.AirEnd * HopMotion.LeapSeconds;
+        // slowed frogs leap slower (their clip runs slower): the warning lasts until it really lands
+        float slow = f.Fps > 1f ? Mathf.Clamp(f.BaseFps / f.Fps, 1f, 4f) : 1f;
+        float untilLand = HopMotion.Leap.AirEnd * HopMotion.LeapSeconds * slow;
         // round 24 reviewer: the soft sprite ring read as a blood stain. Now a crisp bright outline (mesh edge, ~0.12 m)
         // that tightens onto the landing spot, and a faint fill that grows to meet it as the frog comes down
         float ringD = Mathf.Max(1.4f, 1.5f * s);
@@ -443,7 +518,7 @@ internal static class FrogMotion
             fadeIn: 0.05f, fadeOut: 0.06f, grow: () => { float u = Mathf.Clamp01((Time.time - leapStart) / untilLand); return u * u; })?.Go);
         var frog = f;
         var shadow = Fx.Spawn("Leapling_BlobShadow", Fx.Transparent("shadow", Fx.DiscTex), f.From, new Color(0f, 0f, 0f, 0.5f),
-            HopMotion.LeapSeconds * HopMotion.Leap.SlideEnd, 0.95f * s, 0.95f * s, fadeIn: 0.1f, fadeOut: 0.1f,
+            HopMotion.LeapSeconds * HopMotion.Leap.SlideEnd * slow, 0.95f * s, 0.95f * s, fadeIn: 0.1f, fadeOut: 0.1f,
             follow: () =>
             {
                 var p = frog.LeapVisual != null && !frog.LeapVisual.WasCollected ? frog.LeapVisual.position : frog.To;
@@ -505,9 +580,10 @@ internal static class FrogMotion
         f.Playing = false;
         f.MainRenderer.enabled = true;
         f.LeapRenderer.enabled = false;
-        float u = HopMotion.Phase(ShaderClock.Now, HopMotion.Framerate, HopMotion.HopFrames, f.AnimOffset);
+        ClearWarnings(f);
+        float u = f.Phase;
         float lag = (u - HopMotion.Hop.Progress(u) + Lead) * HopMotion.Period;
-        var sample = f.Track.At(ShaderClock.Now - lag) + (home - f.Root.position);
+        var sample = f.Track.At(f.Clip - lag) + (home - f.Root.position);
         f.Offset = f.To - sample;
         f.Offset.y = 0f;
         f.LastSample = sample;
@@ -535,16 +611,52 @@ internal static class FrogMotion
     private static bool _traceNext;
 
     public static string TakeTrace() => Trace.ToString();
+
+    /// <summary>Self-test: metres the hop models moved while their clip showed them in the air / sitting.</summary>
+    public static float MovedInAir, MovedSitting;
+
+    /// <summary>Self-test: the frog whose root is `root`: clip state and where its model is drawn.</summary>
+    public static bool Info(Transform? root, out float fps, out float baseFps, out float phase, out float leapU, out float leapFrame, out Vector3 model, out Vector3 hitbox, out Vector3 from, out Vector3 to)
+    {
+        fps = baseFps = phase = leapFrame = 0f;
+        leapU = -1f;
+        model = hitbox = from = to = Vector3.zero;
+        if (root == null || root.WasCollected) return false;
+        foreach (var f in Frogs.Values)
+        {
+            if (f.Root == null || f.Root.WasCollected || f.Root.Pointer != root.Pointer) continue;
+            fps = f.Fps;
+            baseFps = f.BaseFps;
+            phase = f.Phase;
+            leapU = f.Playing ? f.LeapU : f.Pending ? -0.5f : -1f;
+            if (f.Playing)
+            {
+                _mpb ??= new MaterialPropertyBlock();
+                f.LeapRenderer.GetPropertyBlock(_mpb);
+                leapFrame = _mpb.GetFloat(OffsetId);
+            }
+
+            model = f.Playing ? f.LeapVisual.position : f.Visual.position;
+            hitbox = f.Root.position;
+            from = f.From;
+            to = f.To;
+            return true;
+        }
+
+        return false;
+    }
     public static int Count => Frogs.Count;
     /// <summary>Times a model would have jumped over 0.3 m in one frame and slid instead (a teleport avoided).</summary>
     public static int Slides { get; private set; }
     public static int LeapsBegun { get; private set; }
+    /// <summary>Times a frog's clip frame jumped (new offset) instead of playing on.</summary>
+    public static int ClockJumps { get; private set; }
 
     /// <summary>Phase (0..1) of the first leap playing, or -1.</summary>
     public static float PlayingPhase()
     {
         foreach (var f in Frogs.Values)
-            if (f.Playing) return (float)((ShaderClock.Now - f.Start) / HopMotion.LeapSeconds);
+            if (f.Playing) return f.LeapU;
         return -1f;
     }
 
