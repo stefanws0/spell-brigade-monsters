@@ -71,6 +71,7 @@ internal static class FrogMotion
         // the hitbox (root) pinned under the model from push-off until the game's own root has caught up after landing
         public bool Pin;
         public bool Probing; // self-test probe owns the renderers
+        public GameObject RootGo = null!; // cached: reading .gameObject every frame makes a new interop wrapper
         public Vector3 PinAt;
         public float PinUntil;
     }
@@ -146,7 +147,7 @@ internal static class FrogMotion
 
             var f = new Frog
             {
-                Nav = __instance, NetId = __instance.NetworkObjectId, Root = __instance.transform, VisRoot = enemy.visualsRoot,
+                Nav = __instance, NetId = __instance.NetworkObjectId, Root = __instance.transform, RootGo = __instance.gameObject, VisRoot = enemy.visualsRoot,
                 Visual = visual, LeapVisual = leap, MainRenderer = visual.GetComponent<MeshRenderer>(), LeapRenderer = leap.GetComponent<MeshRenderer>(),
                 BaseLocal = Vector3.zero, BaseLocalRot = visual.localRotation,
             };
@@ -274,7 +275,7 @@ internal static class FrogMotion
 
             // a frog killed during its crouch or leap: the warning goes at once and the leap is called off (Stefan
             // 30 Nov: "when a frog is dead the red circle is still there"; "spawns a circle but doesn't jump")
-            bool dead = !f.Root.gameObject.activeInHierarchy || (f.Health != null && !f.Health.WasCollected && f.Health.CurrentHealth <= 0f);
+            bool dead = !f.RootGo.activeInHierarchy || (f.Health != null && !f.Health.WasCollected && f.Health.CurrentHealth <= 0f);
             if (dead)
             {
                 if (f.Warnings.Count > 0 || f.Pending || f.Playing)
@@ -781,7 +782,7 @@ internal static class FrogMotion
         foreach (var f in Frogs.Values)
         {
             if (!f.Pin) continue;
-            if (f.Root == null || f.Root.WasCollected || !f.Root.gameObject.activeInHierarchy)
+            if (f.Root == null || f.Root.WasCollected || !f.RootGo.activeInHierarchy)
             {
                 f.Pin = false;
                 continue;

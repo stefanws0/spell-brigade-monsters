@@ -356,16 +356,13 @@ internal static class HopDriver
     {
         best = float.MaxValue;
         Vector3? at = null;
-        var players = GameplayPlayerManager.Instance != null ? GameplayPlayerManager.Instance.AlivePlayers : null;
-        if (players == null) return null;
-        foreach (var p in players)
+        foreach (var pos in Players.Positions)
         {
-            if (p == null) continue;
-            var d = p.transform.position - from;
+            var d = pos - from;
             d.y = 0f;
             if (d.magnitude >= best) continue;
             best = d.magnitude;
-            at = p.transform.position;
+            at = pos;
         }
 
         return at;

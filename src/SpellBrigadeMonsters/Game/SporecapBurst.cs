@@ -30,6 +30,7 @@ internal static class SporecapBurst
         public float Start, End;
         public bool Locked, Done;
         public bool DeathSeen;
+        public GameObject NavGo = null!;
     }
 
     private static readonly Dictionary<ulong, Cap> Caps = new();
@@ -55,7 +56,7 @@ internal static class SporecapBurst
             var vis = enemy.visualsRoot != null ? enemy.visualsRoot.Find(Monsters.Sporecap.Name + "_Visual") : null;
             Caps[__instance.NetworkObjectId] = new Cap
             {
-                Nav = __instance, Health = __instance.GetComponent<EnemyHealthContainer>(), Visual = vis,
+                Nav = __instance, NavGo = __instance.gameObject, Health = __instance.GetComponent<EnemyHealthContainer>(), Visual = vis,
                 BaseScale = vis != null ? vis.localScale : Vector3.one,
             };
         }
@@ -129,7 +130,7 @@ internal static class SporecapBurst
 
             try
             {
-                bool dead = !c.Nav.gameObject.activeInHierarchy || (c.Health != null && !c.Health.WasCollected && c.Health.CurrentHealth <= 0f);
+                bool dead = !c.NavGo.activeInHierarchy || (c.Health != null && !c.Health.WasCollected && c.Health.CurrentHealth <= 0f);
                 if (dead && !c.DeathSeen)
                 {
                     c.DeathSeen = true;
@@ -252,12 +253,9 @@ internal static class SporecapBurst
     private static float NearestPlayer(Vector3 from)
     {
         float best = float.MaxValue;
-        var players = GameplayPlayerManager.Instance != null ? GameplayPlayerManager.Instance.AlivePlayers : null;
-        if (players == null) return best;
-        foreach (var p in players)
+        foreach (var pos in Players.Positions)
         {
-            if (p == null) continue;
-            var d = p.transform.position - from;
+            var d = pos - from;
             d.y = 0f;
             best = Mathf.Min(best, d.magnitude);
         }

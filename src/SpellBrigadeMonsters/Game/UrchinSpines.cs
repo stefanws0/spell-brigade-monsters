@@ -157,6 +157,7 @@ internal static class UrchinSpines
     {
         public EnemyProjectile P = null!;
         public Transform Vis = null!;
+        public GameObject Go = null!;
         public Vector3 Dir;
         public float Born;
         public Vector3 Start;
@@ -198,22 +199,10 @@ internal static class UrchinSpines
     public static int Revived { get; private set; }
     public static int EarlySplits { get; private set; }
 
-    private static readonly System.Collections.Generic.List<Vector3> PlayerSpots = new();
-    private static float _playersAt = -10f;
 
     private static bool NearPlayer(Vector3 at, float range)
     {
-        if (Time.time - _playersAt > 0.1f)
-        {
-            _playersAt = Time.time;
-            PlayerSpots.Clear();
-            var players = GameplayPlayerManager.Instance != null ? GameplayPlayerManager.Instance.AlivePlayers : null;
-            if (players != null)
-                foreach (var pl in players)
-                    if (pl != null) PlayerSpots.Add(pl.transform.position);
-        }
-
-        foreach (var pp in PlayerSpots)
+        foreach (var pp in Players.Positions)
         {
             var d = pp - at;
             d.y = 0f;
@@ -302,7 +291,7 @@ internal static class UrchinSpines
             try
             {
                 if (f.P != null && !f.P.WasCollected && now - f.Born < 0.1f) f.Destroy0 = DestroyPtr(f.P); // a life timer started just after set-up
-                bool lost = f.P == null || f.P.WasCollected || !f.P.gameObject.activeInHierarchy;
+                bool lost = f.P == null || f.P.WasCollected || !f.Go.activeInHierarchy;
                 if (!lost) f.LastPos = f.P!.transform.position;
                 else if (!Hit.Contains(f.Ptr) && OwnerDead(f.Owner) && now - f.Born < after)
                 {
@@ -312,7 +301,7 @@ internal static class UrchinSpines
                     continue;
                 }
 
-                if (f.P == null || f.P.WasCollected || !f.P.gameObject.activeInHierarchy || (DestroyPtr(f.P) != IntPtr.Zero && DestroyPtr(f.P) != f.Destroy0))
+                if (f.P == null || f.P.WasCollected || !f.Go.activeInHierarchy || (DestroyPtr(f.P) != IntPtr.Zero && DestroyPtr(f.P) != f.Destroy0))
                 {
                     Flights.RemoveAt(i); // it hit something (or ran out) before splitting
                     Dropped++;
@@ -547,7 +536,7 @@ internal static class UrchinSpines
 
                 Flights.Add(new Flight
                 {
-                    P = __instance, Vis = vis, Dir = d.normalized, Born = rv != null ? rv.Born : Time.time, Destroy0 = d0,
+                    P = __instance, Go = __instance.gameObject, Vis = vis, Dir = d.normalized, Born = rv != null ? rv.Born : Time.time, Destroy0 = d0,
                     Start = rv != null ? rv.Start : __instance.transform.position, Owner = rv != null ? rv.Owner : __instance.healthContainer,
                     Config = config, Diff = __instance.enemyDifficultyParameters, OwnerId = __instance.OwnerId,
                     LastPos = __instance.transform.position, Ptr = __instance.Pointer,
