@@ -29,6 +29,7 @@ internal static class SporecapBurst
         public bool Winding;
         public float Start, End;
         public bool Locked, Done;
+        public bool DeathSeen;
     }
 
     private static readonly Dictionary<ulong, Cap> Caps = new();
@@ -69,6 +70,7 @@ internal static class SporecapBurst
     private static void OnDespawn(EnemyNavigationController __instance)
     {
         if (!Caps.TryGetValue(__instance.NetworkObjectId, out var c) || c.Nav.Pointer != __instance.Pointer) return;
+        SporeCloud.Expect();
         Restore(c);
         Caps.Remove(__instance.NetworkObjectId);
     }
@@ -121,12 +123,19 @@ internal static class SporecapBurst
             if (c.Nav == null || c.Nav.WasCollected)
             {
                 Gone.Add(kv.Key);
+                SporeCloud.Expect();
                 continue;
             }
 
             try
             {
                 bool dead = !c.Nav.gameObject.activeInHierarchy || (c.Health != null && !c.Health.WasCollected && c.Health.CurrentHealth <= 0f);
+                if (dead && !c.DeathSeen)
+                {
+                    c.DeathSeen = true;
+                    SporeCloud.Expect(); // its cloud appears now: look for it right away
+                }
+
                 if (c.Winding)
                 {
                     if (dead)

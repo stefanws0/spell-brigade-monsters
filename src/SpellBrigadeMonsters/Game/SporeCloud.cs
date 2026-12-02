@@ -129,7 +129,17 @@ internal static class SporeCloud
     private static readonly System.Collections.Generic.HashSet<IntPtr> SeenLast = new();
     private static readonly System.Collections.Generic.HashSet<IntPtr> SeenNow = new();
     private static readonly System.Collections.Generic.HashSet<IntPtr> Marked = new();
-    private static float _nextLook, _sporecapSeenAt = -100f;
+    private static float _nextLook, _sporecapSeenAt = -100f, _expectUntil = -100f;
+    private const float FastLook = 0.1f, IdleLook = 1f, ExpectSeconds = 1.5f;
+    private static readonly Predicate<IntPtr> NotSeenNow = p => !SeenNow.Contains(p);
+
+    /// <summary>A Sporecap just died or left: its cloud is about to appear, so look every 0.1 s for a moment.</summary>
+    public static void Expect()
+    {
+        float now = Time.time;
+        _expectUntil = now + ExpectSeconds;
+        if (_nextLook > now + FastLook) _nextLook = now;
+    }
 
     public static Vector3 LastBurstAt { get; private set; }
 
@@ -139,9 +149,9 @@ internal static class SporeCloud
         {
             float now = Time.time;
             if (now < _nextLook) return;
-            _nextLook = now + 0.1f;
+            _nextLook = now + FastLook;
             if (Upright.Any(Monsters.Sporecap.Name)) _sporecapSeenAt = now;
-            if (now - _sporecapSeenAt > 3f && SeenLast.Count == 0 && Marked.Count == 0) return; // no Sporecap about: no searching
+            if (now - _sporecapSeenAt > 3f && SeenLast.Count == 0 && Marked.Count == 0 && now >= _expectUntil) return; // no Sporecap about: no searching
             SeenNow.Clear();
             foreach (var zone in UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>())
             {
@@ -156,9 +166,19 @@ internal static class SporeCloud
                 }
             }
 
-            Marked.RemoveWhere(p => !SeenNow.Contains(p)); // switched off: a pooled one may come back as a new cloud
+            Marked.RemoveWhere(NotSeenNow); // switched off: a pooled one may come back as a new cloud
             SeenLast.Clear();
-            foreach (var p in SeenNow) SeenLast.Add(p);
+            bool unmarked = false;
+            foreach (var p in SeenNow)
+            {
+                SeenLast.Add(p);
+                unmarked |= !Marked.Contains(p);
+            }
+
+            // Each look searches the whole level by type. A cloud only appears when a Sporecap dies, so the quick
+            // looks run right after a death (Expect) and while a cloud waits for its second look; otherwise one
+            // look a second is enough (it still catches a cloud whose death was missed).
+            if (!unmarked && now >= _expectUntil) _nextLook = now + IdleLook;
         }
         catch (Exception ex)
         {
