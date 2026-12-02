@@ -79,7 +79,7 @@ internal static class ModConfig
             new ConfigDescription("Trail damage per tick as a multiple of the jellyfish trail's (the game then scales it for difficulty as usual).", new AcceptableValueRange<float>(0f, 10f)));
         TrailSize = cfg.Bind("Shellsnail", "TrailSize", 0.6f,
             new ConfigDescription("Size of the trail bits (and their damage area) as a multiple of the jellyfish trail's.", new AcceptableValueRange<float>(0.2f, 3f)));
-        LeapEnabled = cfg.Bind("Leapling", "Leap", true, "Now and then a Leapling crouches and wiggles for half a second, then leaps in one high arc (over other mobs, up to 7 m) to land just short of a player. Host only.");
+        LeapEnabled = cfg.Bind("Leapling", "Leap", true, "Now and then a Leapling charges up (blinks red, swells and trembles), then leaps in one high arc (over other mobs, up to 7 m) to land just short of a player. Host only.");
         LeapCooldown = cfg.Bind("Leapling", "LeapCooldown", 6f,
             new ConfigDescription("Average seconds between one Leapling's leaps (each waits 75-125 % of this).", new AcceptableValueRange<float>(1f, 60f)));
         LeapMinDistance = cfg.Bind("Leapling", "LeapMinDistance", 3.5f,

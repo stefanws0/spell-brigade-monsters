@@ -2,7 +2,7 @@
   "name": "Monsters",
   "version_number": "0.1.0",
   "website_url": "https://github.com/stefanws0/spell-brigade-monsters",
-  "description": "Two new horde enemies: the Shellsnail, a slow armoured tank, and the Leapling, a fast hopper that comes in packs.",
+  "description": "Four new horde enemies: the leaping Leapling frog pack, the bursting Sporecap, the cluster-spiked Spine Urchin and the armoured Shellsnail.",
   "dependencies": [
     "BepInEx-BepInExPack_IL2CPP-6.0.788"
   ]
