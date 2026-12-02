@@ -496,9 +496,44 @@ internal static class FrogMotion
             float hz = Mathf.Lerp(3f, 9f, c);
             flash = c * (0.3f + 0.5f * (0.5f + 0.5f * Mathf.Sin(2f * Mathf.PI * hz * secs)));
         }
-        _mpb.SetColor(HitColorId, ChargeColor);
-        _mpb.SetFloat(HitFlashId, flash);
+        if (FlashOn)
+        {
+            _mpb.SetColor(HitColorId, ChargeColor);
+            _mpb.SetFloat(HitFlashId, flash);
+        }
         f.LeapRenderer.SetPropertyBlock(_mpb);
+    }
+
+    /// <summary>Self-test switch: the charge flash (its shader semantics are being probed).</summary>
+    public static bool FlashOn = true;
+
+    /// <summary>Self-test: leap frame 0 with a given _HitColor/_HitFlash, set on a cleared property block.</summary>
+    public static bool ProbeFlash(Transform? root, Color? color, float flash)
+    {
+        var f = ByRoot(root);
+        if (f == null) return false;
+        f.LeapVisual.SetPositionAndRotation(f.Visual.position, f.Visual.rotation);
+        f.LeapVisual.localScale = f.Visual.localScale;
+        _mpb ??= new MaterialPropertyBlock();
+        _mpb.Clear();
+        _mpb.SetFloat(FramerateId, 0f);
+        _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
+        if (color.HasValue) _mpb.SetColor(HitColorId, color.Value);
+        if (flash >= 0f) _mpb.SetFloat(HitFlashId, flash);
+        f.LeapRenderer.SetPropertyBlock(_mpb);
+        f.LeapRenderer.enabled = true;
+        f.MainRenderer.enabled = false;
+        f.Probing = true;
+        return true;
+    }
+
+    public static string FlashInfo(Transform? root)
+    {
+        var f = ByRoot(root);
+        if (f == null) return "no frog";
+        var m = f.LeapRenderer.sharedMaterial;
+        string P(string n) => m != null && m.HasProperty(n) ? (n.Contains("Color") ? m.GetColor(n).ToString() : m.GetFloat(n).ToString("0.###")) : "-";
+        return $"leap material _HitFlash {P("_HitFlash")}, _HitColor {P("_HitColor")}, _EmissionColor {P("_EmissionColor")}";
     }
 
     private static readonly int HitFlashId = Shader.PropertyToID("_HitFlash");

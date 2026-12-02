@@ -626,6 +626,19 @@ internal static class KitSelfTest
                     foreach (var x in WaitReal(0.3f)) yield return x;
                 }
                 FrogMotion.ProbeEnd(frog);
+                // c) the charge flash: what _HitFlash does (round 58e: full flat tint even where it was 0)
+                Mark($"flash-probe: {FrogMotion.FlashInfo(frog)}");
+                var red = new Color(1f, 0.3f, 0.15f, 1f);
+                foreach (var (label, col, fl) in new (string, Color?, float)[] { ("none", null, -1f), ("color-only", red, -1f), ("flash0", red, 0f), ("flash01", red, 0.1f), ("flash03", red, 0.3f), ("flash06", red, 0.6f), ("flash1", red, 1f), ("flash-time", red, (float)t) })
+                {
+                    FrogMotion.ProbeFlash(frog, col, fl);
+                    foreach (var x in WaitReal(0.15f)) yield return x;
+                    Mark($"flash-probe {label}: color {(col.HasValue ? "red" : "unset")}, _HitFlash {(fl >= 0f ? fl.ToString("0.###") : "unset")}");
+                    Capture($"flash-probe-{label}");
+                    foreach (var x in WaitReal(0.3f)) yield return x;
+                }
+                FrogMotion.ProbeEnd(frog);
+                FrogMotion.FlashOn = false; // the leaps below show the clip without the flash until its meaning is known
                 // b) the leap clip driven the way the leap now does it (fps = frame / shader time, no offset)
                 foreach (var frame in new[] { 0f, 12f, 22f, 30f, 36f, 46f })
                 {
@@ -665,6 +678,7 @@ internal static class KitSelfTest
         finally
         {
             HopDriver.TestHold = false;
+            FrogMotion.FlashOn = true;
             CloseUpOff();
         }
     }
