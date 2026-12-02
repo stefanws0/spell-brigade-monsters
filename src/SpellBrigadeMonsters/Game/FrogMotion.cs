@@ -242,6 +242,7 @@ internal static class FrogMotion
     {
         if (!ById.TryGetValue(networkObjectId, out var f) || !f.Pending) return;
         f.Pending = false;
+        MainBlink(f, false);
     }
 
     /// <summary>start: the shader time the frog's leap clip starts (see PlanStart).</summary>
@@ -300,8 +301,9 @@ internal static class FrogMotion
             if (f.Pending)
             {
                 // the hop loop the shader shows just started again: the leap clip takes over from this very frame
-                if (Math.Floor(f.Frame / HopMotion.HopFrames) > Math.Floor(f.PrevFrame / HopMotion.HopFrames)) BeginLeap(f, lift);
-                else if (now - f.PendingSince > 3f) f.Pending = false; // frozen too long: the host gives up too
+                if (Math.Floor(f.Frame / HopMotion.HopFrames) > Math.Floor(f.PrevFrame / HopMotion.HopFrames)) { MainBlink(f, false); BeginLeap(f, lift); }
+                else if (now - f.PendingSince > 3f) { f.Pending = false; MainBlink(f, false); } // frozen too long: the host gives up too
+                else MainBlink(f, FlashOn && ((now - f.PendingSince) * 4f) % 1f < 0.35f); // the fuse starts while it waits
             }
 
             if (f.Playing)
@@ -486,15 +488,18 @@ internal static class FrogMotion
         _mpb.SetFloat(FramerateId, fps);
         _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
         _mpb.SetFloat(OffsetId, 0f);
-        // charge-up tell, part 2 (second review of round 58d: the swell alone rated 2/5 from the top-down camera):
-        // the body flashes hot red-orange, faster and faster like a fuse, until push-off
+        // charge-up tell, part 2 (second review of round 58d: the swell alone rated 2/5 from the top-down camera).
+        // The game's _HitFlash is all or nothing (round 58f probes: 0 = normal, 0.1 and up = the whole frog in
+        // _HitColor), so it blinks like a fuse: short red blinks, faster and faster until push-off.
         float c = Charge(fr / HopMotion.LeapFrames);
         float flash = 0f;
-        if (c > 0f)
+        if (c > 0.15f)
         {
             float secs = fr / HopMotion.Framerate;
-            float hz = Mathf.Lerp(3f, 9f, c);
-            flash = c * (0.3f + 0.5f * (0.5f + 0.5f * Mathf.Sin(2f * Mathf.PI * hz * secs)));
+            // blink rate rises; integrate it so the blinks stay evenly spaced as it speeds up
+            float cycles = 5f * secs + 4.5f * secs * secs / 0.55f; // 5 -> 14 blinks a second
+            float ph = cycles - Mathf.Floor(cycles);
+            flash = ph < 0.35f ? 1f : 0f;
         }
         if (FlashOn)
         {
@@ -502,6 +507,19 @@ internal static class FrogMotion
             _mpb.SetFloat(HitFlashId, flash);
         }
         f.LeapRenderer.SetPropertyBlock(_mpb);
+    }
+
+    /// <summary>The slow first blinks of the charge fuse while the frog waits for its hop loop to end.</summary>
+    private static void MainBlink(Frog f, bool on)
+    {
+        _mpb ??= new MaterialPropertyBlock();
+        f.MainRenderer.GetPropertyBlock(_mpb);
+        if (!on && (!_mpb.HasFloat(HitFlashId) || _mpb.GetFloat(HitFlashId) == 0f)) return;
+        var mat = f.MainRenderer.sharedMaterial;
+        // off: the game's own hit colour back, so a hit still flashes the way the game draws it
+        _mpb.SetColor(HitColorId, on || mat == null || !mat.HasProperty(HitColorId) ? ChargeColor : mat.GetColor(HitColorId));
+        _mpb.SetFloat(HitFlashId, on ? 1f : 0f);
+        f.MainRenderer.SetPropertyBlock(_mpb);
     }
 
     /// <summary>Self-test switch: the charge flash (its shader semantics are being probed).</summary>

@@ -638,7 +638,6 @@ internal static class KitSelfTest
                     foreach (var x in WaitReal(0.3f)) yield return x;
                 }
                 FrogMotion.ProbeEnd(frog);
-                FrogMotion.FlashOn = false; // the leaps below show the clip without the flash until its meaning is known
                 // b) the leap clip driven the way the leap now does it (fps = frame / shader time, no offset)
                 foreach (var frame in new[] { 0f, 12f, 22f, 30f, 36f, 46f })
                 {
@@ -668,7 +667,7 @@ internal static class KitSelfTest
             yield return (Func<bool>)(() => U() >= 0f || Time.realtimeSinceStartup > until);
             HopDriver.TestHold = true;
             if (!Check(U() >= 0f, "leap poses: the test frog leapt")) yield break;
-            foreach (var target in new[] { 0.02f, 0.12f, 0.22f, 0.3f, 0.36f, 0.43f, 0.5f, 0.58f, 0.66f, 0.74f, 0.82f, 0.9f })
+            foreach (var target in new[] { 0.02f, 0.08f, 0.12f, 0.16f, 0.2f, 0.24f, 0.28f, 0.32f, 0.36f, 0.4f, 0.43f, 0.5f, 0.58f, 0.66f, 0.74f, 0.82f, 0.9f })
             {
                 yield return (Func<bool>)(() => U() >= target || U() < 0f || Time.realtimeSinceStartup > until);
                 if (U() < 0f) break;
