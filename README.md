@@ -9,7 +9,7 @@ Four new enemies join the waves:
 
 They use the game's own enemy systems (elements, corruption, freezing, slows, XP drops), so they behave like the vanilla mobs.
 
-**Co-op:** every player in the lobby needs this mod. The game refuses joins between players with different enemy lists.
+**Co-op:** every player in the lobby needs this mod. The game refuses joins between players with different enemy lists. Co-op hasn't been tested with real players yet.
 
 ## Config (`BepInEx/config/com.stefanws0.spellbrigademonsters.cfg`)
 
