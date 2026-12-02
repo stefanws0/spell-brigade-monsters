@@ -551,9 +551,14 @@ internal static class KitSelfTest
             yield return null;
             Capture("sporecap-burst-blast");
             Check(SporecapBurst.Bursts > bursts0, $"it bursts ({SporecapBurst.Bursts - bursts0})");
-            until = Time.realtimeSinceStartup + 3f;
+            float burstAt = Time.realtimeSinceStartup;
+            until = burstAt + 3f;
             yield return (Func<bool>)(() => SporeCloud.Bursts > clouds0 || Time.realtimeSinceStartup > until);
             Check(SporeCloud.Bursts > clouds0, "the burst leaves its spore cloud");
+            float ringDelay = Time.realtimeSinceStartup - burstAt;
+            // the cloud search only runs quickly around a Sporecap's death (SporeCloud.Expect): the lilac ring must
+            // still burst out with the cloud, not up to a second later
+            Check(SporeCloud.Bursts > clouds0 && ringDelay <= 0.5f, $"the spore ring bursts with the cloud ({ringDelay:0.00} s after the blast)");
             foreach (var x in WaitReal(0.6f)) yield return x;
             Capture("sporecap-burst-cloud");
 
