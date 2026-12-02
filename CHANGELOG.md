@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Fixed: while a Leapling charged up its leap, its hitbox could sit up to a metre ahead of it (mostly under heavy load), so you could be hit by an invisible frog. The hitbox now stays under the frog for the whole leap.
+
 ## 0.1.0
 
 First release. Four new enemies join the waves:
