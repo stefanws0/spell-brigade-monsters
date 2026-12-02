@@ -655,7 +655,7 @@ internal static class KitSelfTest
             yield return (Func<bool>)(() => U() >= 0f || Time.realtimeSinceStartup > until);
             HopDriver.TestHold = true;
             if (!Check(U() >= 0f, "leap poses: the test frog leapt")) yield break;
-            foreach (var target in new[] { 0.02f, 0.15f, 0.3f, 0.43f, 0.52f, 0.62f, 0.72f, 0.8f, 0.86f })
+            foreach (var target in new[] { 0.02f, 0.12f, 0.22f, 0.3f, 0.36f, 0.43f, 0.5f, 0.58f, 0.66f, 0.74f, 0.82f, 0.9f })
             {
                 yield return (Func<bool>)(() => U() >= target || U() < 0f || Time.realtimeSinceStartup > until);
                 if (U() < 0f) break;

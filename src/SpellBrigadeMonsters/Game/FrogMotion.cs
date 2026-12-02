@@ -91,7 +91,8 @@ internal static class FrogMotion
         float fps = _mpb.HasFloat(FramerateId) ? _mpb.GetFloat(FramerateId) : f.BaseFps;
         float off = _mpb.HasFloat(OffsetId) ? _mpb.GetFloat(OffsetId) : 0f;
         if (fps < 0f) fps = 0f;
-        double frame = t * fps + off;
+        // the shader ignores _AnimationOffset (round 58c: four offsets at fps 0, one pose), so it shows time x fps
+        double frame = t * fps;
         if (f.HasFrame)
         {
             double d = frame - f.Frame;
@@ -348,7 +349,7 @@ internal static class FrogMotion
                         // far the hitbox (root) has come: the frame should be mid-air (about 19-33) while it travels
                         _mpb ??= new MaterialPropertyBlock();
                         f.LeapRenderer.GetPropertyBlock(_mpb);
-                        int frame = (int)Math.Floor(_mpb.GetFloat(OffsetId)); // what the leap renderer is told to show
+                        int frame = (int)Math.Floor(ShownLeapFrame(f)); // what the leap renderer shows
                         var rd = f.Root.position - f.From;
                         rd.y = 0f;
                         var full = f.To - f.From;
@@ -366,7 +367,7 @@ internal static class FrogMotion
                     f.Drawn = air;
                     f.HasDrawn = true;
                     f.LeapVisual.SetPositionAndRotation(air, f.Facing);
-                    f.LeapVisual.localScale = f.Visual.localScale;
+                    f.LeapVisual.localScale = Vector3.Scale(f.Visual.localScale, ChargeScale(u));
                     continue;
                 }
 
@@ -483,6 +484,30 @@ internal static class FrogMotion
         _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
         _mpb.SetFloat(OffsetId, 0f);
         f.LeapRenderer.SetPropertyBlock(_mpb);
+    }
+
+    /// <summary>The leap frame the shader shows now: shader time x the leap renderer's _Framerate, wrapped.</summary>
+    private static float ShownLeapFrame(Frog f)
+    {
+        _mpb ??= new MaterialPropertyBlock();
+        f.LeapRenderer.GetPropertyBlock(_mpb);
+        double fps = _mpb.HasFloat(FramerateId) ? _mpb.GetFloat(FramerateId) : HopMotion.Framerate;
+        double fr = ShaderClock.Now * fps;
+        return (float)(fr - Math.Floor(fr / HopMotion.LeapFrames) * HopMotion.LeapFrames);
+    }
+
+    /// <summary>
+    /// The charge-up tell on top of the clip's crouch and rump wiggle (Stefan: "no charge-up"): seen from the top-down
+    /// camera the body swells wide and trembles harder and harder, then snaps back at push-off.
+    /// </summary>
+    private static Vector3 ChargeScale(float u)
+    {
+        static float S(float a, float b, float x) { x = Mathf.Clamp01((x - a) / (b - a)); return x * x * (3f - 2f * x); }
+        float c = S(0.03f, 0.36f, u) * (1f - S(0.38f, 0.42f, u));
+        if (c <= 0f) return Vector3.one;
+        float secs = u * HopMotion.LeapFrames / HopMotion.Framerate;
+        float shake = 0.05f * c * Mathf.Sin(2f * Mathf.PI * 13f * secs);
+        return new Vector3(1f + 0.18f * c + shake, 1f - 0.2f * c, 1f + 0.18f * c - shake);
     }
 
     /// <summary>Self-test: show a leap frame through the same path the leap uses (fps = frame / time).</summary>
@@ -795,9 +820,7 @@ internal static class FrogMotion
             leapU = f.Playing ? f.LeapU : f.Pending ? -0.5f : -1f;
             if (f.Playing)
             {
-                _mpb ??= new MaterialPropertyBlock();
-                f.LeapRenderer.GetPropertyBlock(_mpb);
-                leapFrame = _mpb.GetFloat(OffsetId);
+                leapFrame = ShownLeapFrame(f);
             }
 
             model = f.Playing ? f.LeapVisual.position : f.Visual.position;
