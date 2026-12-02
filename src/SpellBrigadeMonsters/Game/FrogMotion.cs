@@ -366,7 +366,10 @@ internal static class FrogMotion
                     f.Visual.SetPositionAndRotation(air, f.Facing);
                     f.Drawn = air;
                     f.HasDrawn = true;
-                    f.LeapVisual.SetPositionAndRotation(air, f.Facing);
+                    // the charge-up trembles side to side, harder as it builds
+                    float ch = Charge(u);
+                    var jitter = ch > 0f ? f.Facing * Vector3.right * (0.07f * ch * f.Visual.localScale.x * Mathf.Sin(2f * Mathf.PI * 11f * u * HopMotion.LeapFrames / HopMotion.Framerate)) : Vector3.zero;
+                    f.LeapVisual.SetPositionAndRotation(air + jitter, f.Facing);
                     f.LeapVisual.localScale = Vector3.Scale(f.Visual.localScale, ChargeScale(u));
                     continue;
                 }
@@ -483,7 +486,30 @@ internal static class FrogMotion
         _mpb.SetFloat(FramerateId, fps);
         _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
         _mpb.SetFloat(OffsetId, 0f);
+        // charge-up tell, part 2 (second review of round 58d: the swell alone rated 2/5 from the top-down camera):
+        // the body flashes hot red-orange, faster and faster like a fuse, until push-off
+        float c = Charge(fr / HopMotion.LeapFrames);
+        float flash = 0f;
+        if (c > 0f)
+        {
+            float secs = fr / HopMotion.Framerate;
+            float hz = Mathf.Lerp(3f, 9f, c);
+            flash = c * (0.3f + 0.5f * (0.5f + 0.5f * Mathf.Sin(2f * Mathf.PI * hz * secs)));
+        }
+        _mpb.SetColor(HitColorId, ChargeColor);
+        _mpb.SetFloat(HitFlashId, flash);
         f.LeapRenderer.SetPropertyBlock(_mpb);
+    }
+
+    private static readonly int HitFlashId = Shader.PropertyToID("_HitFlash");
+    private static readonly int HitColorId = Shader.PropertyToID("_HitColor");
+    private static readonly Color ChargeColor = new(1f, 0.3f, 0.15f, 1f);
+
+    /// <summary>0 sitting, rising to 1 just before push-off, back to 0 at push-off.</summary>
+    private static float Charge(float u)
+    {
+        static float S(float a, float b, float x) { x = Mathf.Clamp01((x - a) / (b - a)); return x * x * (3f - 2f * x); }
+        return S(0.03f, 0.36f, u) * (1f - S(0.38f, 0.42f, u));
     }
 
     /// <summary>The leap frame the shader shows now: shader time x the leap renderer's _Framerate, wrapped.</summary>
@@ -502,12 +528,11 @@ internal static class FrogMotion
     /// </summary>
     private static Vector3 ChargeScale(float u)
     {
-        static float S(float a, float b, float x) { x = Mathf.Clamp01((x - a) / (b - a)); return x * x * (3f - 2f * x); }
-        float c = S(0.03f, 0.36f, u) * (1f - S(0.38f, 0.42f, u));
+        float c = Charge(u);
         if (c <= 0f) return Vector3.one;
         float secs = u * HopMotion.LeapFrames / HopMotion.Framerate;
-        float shake = 0.05f * c * Mathf.Sin(2f * Mathf.PI * 13f * secs);
-        return new Vector3(1f + 0.18f * c + shake, 1f - 0.2f * c, 1f + 0.18f * c - shake);
+        float shake = 0.06f * c * Mathf.Sin(2f * Mathf.PI * 13f * secs);
+        return new Vector3(1f + 0.3f * c + shake, 1f - 0.25f * c, 1f + 0.3f * c - shake);
     }
 
     /// <summary>Self-test: show a leap frame through the same path the leap uses (fps = frame / time).</summary>
