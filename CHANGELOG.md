@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Lighter on slower PCs: the search for a Sporecap's spore cloud now runs only just after a Sporecap dies, instead of ten times a second whenever one is nearby.
+
 ## 0.1.1
 
 - Fixed: while a Leapling charged up its leap, its hitbox could sit up to a metre ahead of it (mostly under heavy load), so you could be hit by an invisible frog. The hitbox now stays under the frog for the whole leap.

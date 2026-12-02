@@ -13,7 +13,7 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "com.stefanws0.spellbrigademonsters";
     public const string Name = "SpellBrigadeMonsters";
-    public const string Version = "0.1.1";
+    public const string Version = "0.1.2";
 
     public override void Load()
     {
