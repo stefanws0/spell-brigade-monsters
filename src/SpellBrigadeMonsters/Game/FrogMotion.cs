@@ -70,6 +70,7 @@ internal static class FrogMotion
 
         // the hitbox (root) pinned under the model from push-off until the game's own root has caught up after landing
         public bool Pin;
+        public bool Probing; // self-test probe owns the renderers
         public Vector3 PinAt;
         public float PinUntil;
     }
@@ -373,6 +374,7 @@ internal static class FrogMotion
             }
 
             // the leap model shows only during a leap, whatever else switches renderers on
+            if (f.Probing) continue;
             if (f.LeapRenderer.enabled) f.LeapRenderer.enabled = false;
 
             // hop: draw the root's position from a moment ago that only advances during the hop
@@ -658,6 +660,53 @@ internal static class FrogMotion
     }
 
     public static int PinsReleased { get; private set; }
+
+    private static Frog? ByRoot(Transform? root)
+    {
+        if (root == null || root.WasCollected) return null;
+        foreach (var f in Frogs.Values)
+            if (f.Root != null && !f.Root.WasCollected && f.Root.Pointer == root.Pointer) return f;
+        return null;
+    }
+
+    /// <summary>Self-test probe: show the frog's LEAP clip (main model hidden) with these shader values.</summary>
+    public static bool ProbeLeap(Transform? root, float framerate, float offset)
+    {
+        var f = ByRoot(root);
+        if (f == null) return false;
+        f.LeapVisual.SetPositionAndRotation(f.Visual.position, f.Visual.rotation);
+        f.LeapVisual.localScale = f.Visual.localScale;
+        _mpb ??= new MaterialPropertyBlock();
+        f.LeapRenderer.GetPropertyBlock(_mpb);
+        _mpb.SetFloat(FramerateId, framerate);
+        _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
+        _mpb.SetFloat(OffsetId, offset);
+        f.LeapRenderer.SetPropertyBlock(_mpb);
+        f.LeapRenderer.enabled = true;
+        f.MainRenderer.enabled = false;
+        f.Probing = true;
+        return true;
+    }
+
+    public static void ProbeEnd(Transform? root)
+    {
+        var f = ByRoot(root);
+        if (f == null) return;
+        f.Probing = false;
+        f.LeapRenderer.enabled = false;
+        f.MainRenderer.enabled = true;
+    }
+
+    /// <summary>Self-test: the leap renderer's material values (shader defaults the probe compares against).</summary>
+    public static string LeapMaterialInfo(Transform? root)
+    {
+        var f = ByRoot(root);
+        if (f == null) return "frog not found";
+        var m = f.LeapRenderer.sharedMaterial;
+        if (m == null) return "no material";
+        string P(string n) => m.HasProperty(n) ? m.GetFloat(n).ToString("0.###") : "-";
+        return $"leap material '{m.name}' shader '{m.shader?.name}': _Frames {P("_Frames")}, _Framerate {P("_Framerate")}, _AnimationOffset {P("_AnimationOffset")}, _VertexCount {P("_VertexCount")}; main '{f.MainRenderer.sharedMaterial?.name}'";
+    }
 
     // ---- for the self-test
     private static Frog? _traceFrog;

@@ -42,6 +42,7 @@ internal static class KitSelfTest
             add.Invoke(null, new object[] { Mod, "Leapling hop-and-stop", 710, (Func<IEnumerator>)Hop });
             add.Invoke(null, new object[] { Mod, "Leapling charge-up leap", 720, (Func<IEnumerator>)Leap });
             add.Invoke(null, new object[] { Mod, "Leapling moves in step with its clip, frame by frame (normal and slowed)", 725, (Func<IEnumerator>)ClipSync });
+            add.Invoke(null, new object[] { Mod, "Leapling leap pose close-up: clip probe and a full jump frame by frame", 722, (Func<IEnumerator>)LeapPoses });
             add.Invoke(null, new object[] { Mod, "Shellsnail trail fades", 730, (Func<IEnumerator>)Trail });
             add.Invoke(null, new object[] { Mod, "Spine Urchin shoots a fan of spines", 740, (Func<IEnumerator>)UrchinShoots });
             add.Invoke(null, new object[] { Mod, "Sporecap walks and leaves a spore cloud", 750, (Func<IEnumerator>)SporecapCloud });
@@ -578,6 +579,85 @@ internal static class KitSelfTest
         finally
         {
             if (closeUps) CloseUpOff();
+        }
+    }
+
+    // ---- 722: Stefan 2 Dec (5th report): "the frogs don't have a charge-up, they just float to the spot". Look at the
+    // leap clip's POSE up close: first force known frames three ways (which way does the shader take?), then film a
+    // real leap frozen at nine moments.
+    private static IEnumerator LeapPoses()
+    {
+        var me = LocalPlayer();
+        if (me == null) throw new InvalidOperationException("no local player");
+        if (Api?.GetMethod("CloseUpFollow") == null)
+        {
+            Mark("leap poses skipped: no close-up camera");
+            yield break;
+        }
+
+        Quiet(true);
+        Api?.GetMethod("HideLootBeams")?.Invoke(null, new object[] { true });
+        HopDriver.TestHold = true;
+        try
+        {
+            foreach (var x in NewFrog(me, 300f)) yield return x;
+            var frog = _syncFrog;
+            if (!Check(frog != null, "leap poses: a test frog")) yield break;
+            var enemy = frog!.GetComponent<Enemy>();
+            Follow(enemy != null && enemy.visualsRoot != null ? enemy.visualsRoot : frog, 3.5f);
+            foreach (var x in WaitReal(0.8f)) yield return x;
+            Mark($"leap poses: {FrogMotion.LeapMaterialInfo(frog)}; shader clock {ShaderClock.Describe}");
+
+            // 1) probe: the same five frames set three ways, game paused
+            float scale = Time.timeScale;
+            Time.timeScale = 0f;
+            try
+            {
+                double t = ShaderClock.Now;
+                foreach (var (mode, label) in new[] { (0, "fps0-offset-frames"), (1, "fps40-offset-frames"), (2, "fps0-offset-share") })
+                    foreach (var frame in new[] { 0f, 16f, 30f, 38f, 46f })
+                    {
+                        float fps = mode == 1 ? HopMotion.Framerate : 0f;
+                        float off = mode == 0 ? frame
+                            : mode == 1 ? (float)(((frame - t * HopMotion.Framerate) % HopMotion.LeapFrames + HopMotion.LeapFrames) % HopMotion.LeapFrames)
+                            : frame / HopMotion.LeapFrames;
+                        FrogMotion.ProbeLeap(frog, fps, off);
+                        foreach (var x in WaitReal(0.15f)) yield return x;
+                        Mark($"leap-probe {label} frame {frame:0}: _Framerate {fps:0.##}, _AnimationOffset {off:0.###} (shader time {t:0.###})");
+                        Capture($"leap-probe-{label}-f{frame:00}");
+                        foreach (var x in WaitReal(0.35f)) yield return x;
+                    }
+            }
+            finally
+            {
+                FrogMotion.ProbeEnd(frog);
+                Time.timeScale = scale > 0f ? scale : 1f;
+            }
+
+            // 2) a real leap, frozen at nine moments: sitting, crouch, wiggle, push, rise, apex, fall, touch-down, slide
+            foreach (var x in NewFrog(me, 300f)) yield return x;
+            frog = _syncFrog;
+            if (frog == null) yield break;
+            enemy = frog.GetComponent<Enemy>();
+            Follow(enemy != null && enemy.visualsRoot != null ? enemy.visualsRoot : frog, 4.5f);
+            foreach (var x in WaitReal(0.5f)) yield return x;
+            HopDriver.LeapSoon();
+            float until = Time.realtimeSinceStartup + 8f;
+            float U() => FrogMotion.Info(frog, out _, out _, out _, out var u, out _, out _, out _, out _, out _) ? u : -2f;
+            yield return (Func<bool>)(() => U() >= 0f || Time.realtimeSinceStartup > until);
+            HopDriver.TestHold = true;
+            if (!Check(U() >= 0f, "leap poses: the test frog leapt")) yield break;
+            foreach (var target in new[] { 0.02f, 0.15f, 0.3f, 0.43f, 0.52f, 0.62f, 0.72f, 0.8f, 0.86f })
+            {
+                yield return (Func<bool>)(() => U() >= target || U() < 0f || Time.realtimeSinceStartup > until);
+                if (U() < 0f) break;
+                foreach (var x in FrozenShot(frog, $"leap-pose-{(int)(target * 100):00}")) yield return x;
+            }
+        }
+        finally
+        {
+            HopDriver.TestHold = false;
+            CloseUpOff();
         }
     }
 
