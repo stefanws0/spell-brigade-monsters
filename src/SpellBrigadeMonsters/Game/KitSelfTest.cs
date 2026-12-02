@@ -615,23 +615,26 @@ internal static class KitSelfTest
             {
                 double t = Shader.GetGlobalVector("_Time").y;
                 Mark($"leap-probe: global _Time.y {t:0.###}, ShaderClock.Now {ShaderClock.Now:0.###}");
-                // round 58: fps 0 + offset showed frame 0 for every offset, fps 40 + wrapped frame offsets showed the
-                // same stretched mesh for every offset. These modes tell offset-in-seconds from offset-in-frames:
-                // fps 1 gives the same frame under both, so it also shows whether the leap clip's own frames are sound.
-                foreach (var (mode, label) in new[] { (0, "fps1-sec"), (1, "fps40-offset-seconds"), (2, "fps40-offset-frames-nowrap"), (3, "fps40-offset0") })
-                    foreach (var frame in mode == 3 ? new[] { 0f } : new[] { 0f, 20f, 38f })
-                    {
-                        float fps = mode == 0 ? 1f : HopMotion.Framerate;
-                        float off = mode == 0 ? (float)(frame - t)
-                            : mode == 1 ? (float)(frame / HopMotion.Framerate - t)
-                            : mode == 2 ? (float)(frame - t * HopMotion.Framerate)
-                            : 0f;
-                        FrogMotion.ProbeLeap(frog, fps, off);
-                        foreach (var x in WaitReal(0.15f)) yield return x;
-                        Mark($"leap-probe {label} frame {frame:0}: _Framerate {fps:0.##}, _AnimationOffset {off:0.###} (shader time {t:0.###})");
-                        Capture($"leap-probe-{label}-f{frame:00}");
-                        foreach (var x in WaitReal(0.35f)) yield return x;
-                    }
+                // rounds 58/58b: the shader ignored _AnimationOffset on the leap renderer (every offset, same pose).
+                // a) does the hop renderer honour it? fps 0, four offsets across its 28-frame hop
+                foreach (var off in new[] { 0f, 7f, 14f, 21f })
+                {
+                    string had = FrogMotion.ProbeMain(frog, 0f, off);
+                    foreach (var x in WaitReal(0.15f)) yield return x;
+                    Mark($"main-probe offset {off:0} at fps 0 ({had})");
+                    Capture($"main-probe-off{off:00}");
+                    foreach (var x in WaitReal(0.3f)) yield return x;
+                }
+                FrogMotion.ProbeEnd(frog);
+                // b) the leap clip driven the way the leap now does it (fps = frame / shader time, no offset)
+                foreach (var frame in new[] { 0f, 12f, 22f, 30f, 36f, 46f })
+                {
+                    FrogMotion.ProbeLeapFrame(frog, frame);
+                    foreach (var x in WaitReal(0.15f)) yield return x;
+                    Mark($"leap-fps frame {frame:0}");
+                    Capture($"leap-fps-f{frame:00}");
+                    foreach (var x in WaitReal(0.3f)) yield return x;
+                }
             }
             finally
             {

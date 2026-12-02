@@ -472,10 +472,53 @@ internal static class FrogMotion
     {
         _mpb ??= new MaterialPropertyBlock();
         f.LeapRenderer.GetPropertyBlock(_mpb);
-        _mpb.SetFloat(FramerateId, 0f);
+        // In game the shader ignores _AnimationOffset from a property block (round 58/58b probes: every offset showed
+        // the same pose; with fps 0 that was frame 0, so the leaping frog was a sliding statue - Stefan's "no charge
+        // up, they just float/teleport"). It shows frame = shader time x _Framerate (wrapped by _Frames), so the
+        // wanted frame is set through the framerate alone: fps = frame / time, re-set every frame.
+        float fr = Mathf.Clamp(frame, 0f, HopMotion.LeapFrames - 0.01f);
+        double t = ShaderClock.Now;
+        float fps = t > 0.05 ? (float)(fr / t) : 0f;
+        _mpb.SetFloat(FramerateId, fps);
         _mpb.SetFloat(FramesId, HopMotion.LeapFrames);
-        _mpb.SetFloat(OffsetId, Mathf.Clamp(frame, 0f, HopMotion.LeapFrames - 0.01f));
+        _mpb.SetFloat(OffsetId, 0f);
         f.LeapRenderer.SetPropertyBlock(_mpb);
+    }
+
+    /// <summary>Self-test: show a leap frame through the same path the leap uses (fps = frame / time).</summary>
+    public static bool ProbeLeapFrame(Transform? root, float frame)
+    {
+        var f = ByRoot(root);
+        if (f == null) return false;
+        f.LeapVisual.SetPositionAndRotation(f.Visual.position, f.Visual.rotation);
+        f.LeapVisual.localScale = f.Visual.localScale;
+        SetLeapFrame(f, frame);
+        f.LeapRenderer.enabled = true;
+        f.MainRenderer.enabled = false;
+        f.Probing = true;
+        return true;
+    }
+
+    /// <summary>Self-test: set the hop renderer's own framerate/offset (does the main clip honour the offset?).
+    /// Returns the offset and framerate the game had put in its property block.</summary>
+    private static bool _mainSaved;
+    private static float _mainFps, _mainOff;
+
+    public static string ProbeMain(Transform? root, float framerate, float offset)
+    {
+        var f = ByRoot(root);
+        if (f == null) return "no frog";
+        _mpb ??= new MaterialPropertyBlock();
+        f.MainRenderer.GetPropertyBlock(_mpb);
+        if (!_mainSaved) { _mainSaved = true; _mainFps = _mpb.HasFloat(FramerateId) ? _mpb.GetFloat(FramerateId) : f.BaseFps; _mainOff = _mpb.HasFloat(OffsetId) ? _mpb.GetFloat(OffsetId) : 0f; }
+        string had = $"game had _Framerate {(_mpb.HasFloat(FramerateId) ? _mpb.GetFloat(FramerateId).ToString("0.###") : "-")}, _AnimationOffset {(_mpb.HasFloat(OffsetId) ? _mpb.GetFloat(OffsetId).ToString("0.###") : "-")}";
+        _mpb.SetFloat(FramerateId, framerate);
+        _mpb.SetFloat(OffsetId, offset);
+        f.MainRenderer.SetPropertyBlock(_mpb);
+        f.LeapRenderer.enabled = false;
+        f.MainRenderer.enabled = true;
+        f.Probing = true;
+        return had;
     }
 
     private static void BeginLeap(Frog f, Vector3 lift)
@@ -693,6 +736,15 @@ internal static class FrogMotion
         var f = ByRoot(root);
         if (f == null) return;
         f.Probing = false;
+        if (_mainSaved)
+        {
+            _mainSaved = false;
+            _mpb ??= new MaterialPropertyBlock();
+            f.MainRenderer.GetPropertyBlock(_mpb);
+            _mpb.SetFloat(FramerateId, _mainFps);
+            _mpb.SetFloat(OffsetId, _mainOff);
+            f.MainRenderer.SetPropertyBlock(_mpb);
+        }
         f.LeapRenderer.enabled = false;
         f.MainRenderer.enabled = true;
     }
