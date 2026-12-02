@@ -359,11 +359,11 @@ internal static class FrogMotion
                         Trace.Append($"{frame}:{p:0.00}:{(full.magnitude > 0.01f ? Vector3.Dot(rd, full.normalized) / full.magnitude : 0f):0.00} ");
                     }
 
-                    if (u >= HopMotion.Leap.PushStart)
-                    {
-                        f.Pin = true;
-                        f.PinAt = air - lift;
-                    }
+                    // the hitbox sits under the model for the whole leap, the charge-up included: a hopping frog's
+                    // hitbox runs up to about 1 m ahead of its model, and round 62 (heavy load, slowed) caught it
+                    // waiting 0.42 of the way along through the crouch, an invisible frog a player could touch
+                    f.Pin = true;
+                    f.PinAt = air - lift;
 
                     f.Visual.SetPositionAndRotation(air, f.Facing);
                     f.Drawn = air;
