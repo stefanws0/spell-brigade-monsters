@@ -9,6 +9,7 @@ using UnityEngine;
 /// The Sporecap's death cloud: the Stinkbug's own (EnemyLocalSpawnOnDeath spawns a StinkbugDamageZone on every peer),
 /// but our copy of it, recoloured from the stink's pale blue to a lilac spore haze that suits the mushroom.
 /// </summary>
+[HarmonyPatch]
 internal static class SporeCloud
 {
     private static float _radius = 2f, _life = 4f;
@@ -133,13 +134,39 @@ internal static class SporeCloud
     private const float FastLook = 0.1f, IdleLook = 1f, ExpectSeconds = 1.5f;
     private static readonly Predicate<IntPtr> NotSeenNow = p => !SeenNow.Contains(p);
 
+    // Our cloud objects, collected as each one wakes (StinkbugDamageZone.Awake runs once per object, on its first
+    // activation, pooled or not), so a look only checks these instead of searching the whole level by type (a
+    // FindObjectsOfType walks every loaded object: about 4 ms, a dropped frame on a slower laptop).
+    private static readonly System.Collections.Generic.Dictionary<IntPtr, StinkbugDamageZone> Zones = new();
+    private static readonly System.Collections.Generic.List<IntPtr> ZonesGone = new();
+    private static int _fallbacks;
+    public static int HookedZones { get; private set; }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(StinkbugDamageZone), nameof(StinkbugDamageZone.Awake))]
+    private static void OnZoneAwake(StinkbugDamageZone __instance)
+    {
+        try
+        {
+            if (__instance == null || !__instance.gameObject.name.StartsWith(Name)) return;
+            if (Zones.TryAdd(__instance.Pointer, __instance)) HookedZones++;
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("spore-awake", ex, Time.realtimeSinceStartup);
+        }
+    }
+
     /// <summary>A Sporecap just died or left: its cloud is about to appear, so look every 0.1 s for a moment.</summary>
     public static void Expect()
     {
         float now = Time.time;
         _expectUntil = now + ExpectSeconds;
+        _expectMarks = Bursts;
         if (_nextLook > now + FastLook) _nextLook = now;
     }
+
+    private static int _expectMarks = -1;
 
     public static Vector3 LastBurstAt { get; private set; }
 
@@ -151,18 +178,30 @@ internal static class SporeCloud
             if (now < _nextLook) return;
             _nextLook = now + FastLook;
             if (Upright.Any(Monsters.Sporecap.Name)) _sporecapSeenAt = now;
-            if (now - _sporecapSeenAt > 3f && SeenLast.Count == 0 && Marked.Count == 0 && now >= _expectUntil) return; // no Sporecap about: no searching
+            if (now - _sporecapSeenAt > 3f && SeenLast.Count == 0 && Marked.Count == 0 && now >= _expectUntil) return; // no Sporecap about: nothing to look at
             SeenNow.Clear();
-            foreach (var zone in UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>())
+            foreach (var kv in Zones)
             {
-                if (zone == null || !zone.gameObject.name.StartsWith(Name)) continue;
-                SeenNow.Add(zone.Pointer);
-                // round 16: a cloud object also flicks on for a moment when a Sporecap spawns (the game warming its
-                // pool), with no cloud drawn; a real cloud stays on, so mark it on its second look (0.1 s later)
-                if (SeenLast.Contains(zone.Pointer) && !Marked.Contains(zone.Pointer))
+                var zone = kv.Value;
+                if (zone == null || zone.WasCollected) { ZonesGone.Add(kv.Key); continue; }
+                if (!zone.gameObject.activeInHierarchy) continue;
+                Look(zone);
+            }
+
+            foreach (var k in ZonesGone) Zones.Remove(k);
+            ZonesGone.Clear();
+
+            // safety net: a Sporecap died a moment ago and no cloud of ours woke or showed up: search the level once
+            // (once per such death, not every look) and keep what it finds
+            if (_expectMarks >= 0 && now >= _expectUntil - 0.5f && Bursts == _expectMarks && SeenNow.Count == 0)
+            {
+                _expectMarks = -1;
+                foreach (var zone in UnityEngine.Object.FindObjectsOfType<StinkbugDamageZone>())
                 {
-                    Marked.Add(zone.Pointer);
-                    Burst(zone.transform.position);
+                    if (zone == null || !zone.gameObject.name.StartsWith(Name)) continue;
+                    if (Zones.TryAdd(zone.Pointer, zone) && _fallbacks++ < 3)
+                        ModLog.Info("Sporecap: a spore cloud was found by a level search, not by its wake-up hook.");
+                    Look(zone);
                 }
             }
 
@@ -175,14 +214,23 @@ internal static class SporeCloud
                 unmarked |= !Marked.Contains(p);
             }
 
-            // Each look searches the whole level by type. A cloud only appears when a Sporecap dies, so the quick
-            // looks run right after a death (Expect) and while a cloud waits for its second look; otherwise one
-            // look a second is enough (it still catches a cloud whose death was missed).
             if (!unmarked && now >= _expectUntil) _nextLook = now + IdleLook;
         }
         catch (Exception ex)
         {
             ModLog.ErrorThrottled("spore-look", ex, Time.realtimeSinceStartup);
+        }
+    }
+
+    private static void Look(StinkbugDamageZone zone)
+    {
+        SeenNow.Add(zone.Pointer);
+        // round 16: a cloud object also flicks on for a moment when a Sporecap spawns (the game warming its pool),
+        // with no cloud drawn; a real cloud stays on, so mark it on its second look (0.1 s later)
+        if (SeenLast.Contains(zone.Pointer) && !Marked.Contains(zone.Pointer))
+        {
+            Marked.Add(zone.Pointer);
+            Burst(zone.transform.position);
         }
     }
 

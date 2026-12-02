@@ -179,21 +179,27 @@ internal static class UrchinSpines
     /// </summary>
     private static (HealthContainer hc, DarkEffectHandler dark)? StandIn()
     {
-        foreach (var sp in UnityEngine.Object.FindObjectsOfType<EnemyProjectileSpawner>())
+        // the game's own list of live enemies (no level-wide search: that walks every loaded object, ~4 ms):
+        // a shooter's dark handler first, as before, else any living enemy's
+        var all = Enemy.AllEnemies;
+        if (all == null) return null;
+        (HealthContainer hc, DarkEffectHandler dark)? any = null;
+        int looked = 0;
+        foreach (var e in all)
         {
-            if (sp == null || sp.darkEffectHandler == null) continue;
-            var hc = sp.GetComponent<HealthContainer>();
-            if (!OwnerDead(hc)) return (hc!, sp.darkEffectHandler);
-        }
-
-        foreach (var hc in UnityEngine.Object.FindObjectsOfType<EnemyHealthContainer>())
-        {
+            if (e == null || looked++ > 40) break;
+            var hc = e.GetComponent<EnemyHealthContainer>();
             if (OwnerDead(hc)) continue;
-            var dark = hc.GetComponent<DarkEffectHandler>() ?? hc.GetComponentInChildren<DarkEffectHandler>();
-            if (dark != null) return (hc, dark);
+            var sp = e.GetComponent<EnemyProjectileSpawner>();
+            if (sp != null && sp.darkEffectHandler != null) return (hc!, sp.darkEffectHandler);
+            if (any == null)
+            {
+                var dark = e.GetComponent<DarkEffectHandler>() ?? e.GetComponentInChildren<DarkEffectHandler>();
+                if (dark != null) any = (hc!, dark);
+            }
         }
 
-        return null;
+        return any;
     }
 
     public static int Revived { get; private set; }

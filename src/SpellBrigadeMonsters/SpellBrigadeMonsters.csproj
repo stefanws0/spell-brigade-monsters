@@ -4,7 +4,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>SpellBrigadeMonsters</AssemblyName>
     <RootNamespace>SpellBrigadeMonsters</RootNamespace>
-    <Version>0.1.2</Version>
+    <Version>0.1.3</Version>
     <!-- C# 10: newer versions emit extra compiler attributes that could clash with interop copies. -->
     <LangVersion>10</LangVersion>
     <!-- See CompilerAttributes.cs: the game's interop exposes a broken NullableAttribute. -->
