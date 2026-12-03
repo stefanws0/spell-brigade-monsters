@@ -19,6 +19,7 @@ internal static class Upright
 {
     private sealed class Mob
     {
+        public GameObject VisualGo = null!;
         public Transform Root = null!;
         public Transform Visual = null!;
         public string Name = "";
@@ -49,7 +50,7 @@ internal static class Upright
             if (def == null || enemy.visualsRoot == null) return;
             var visual = enemy.visualsRoot.Find(def.Name + "_Visual");
             if (visual == null) return;
-            Mobs[__instance.Pointer] = new Mob { Root = __instance.transform, Visual = visual, Name = def.Name };
+            Mobs[__instance.Pointer] = new Mob { Root = __instance.transform, Visual = visual, VisualGo = visual.gameObject, Name = def.Name };
         }
         catch (Exception ex)
         {
@@ -95,7 +96,7 @@ internal static class Upright
                 continue;
             }
 
-            if (!m.Visual.gameObject.activeInHierarchy) continue;
+            if (!m.VisualGo.activeInHierarchy) continue;
             float tilt = Vector3.Angle(m.Visual.up, Vector3.up);
             if (tilt <= MaxTilt) continue;
             if (tilt > WorstTilt) WorstTilt = tilt;

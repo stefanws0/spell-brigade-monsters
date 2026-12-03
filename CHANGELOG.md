@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+- Smoother on slower PCs: the mod no longer searches the whole level during a run. It reads the game's own player and enemy lists, notices spore clouds as they appear, and looks up the landing-warning circle only once.
+
+## 0.1.2
+
+- Lighter on slower PCs: the search for a Sporecap's spore cloud now runs only just after a Sporecap dies, instead of ten times a second whenever one is nearby.
+
 ## 0.1.1
 
 - Fixed: while a Leapling charged up its leap, its hitbox could sit up to a metre ahead of it (mostly under heavy load), so you could be hit by an invisible frog. The hitbox now stays under the frog for the whole leap.

@@ -13,7 +13,7 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "com.stefanws0.spellbrigademonsters";
     public const string Name = "SpellBrigadeMonsters";
-    public const string Version = "0.1.1";
+    public const string Version = "0.1.3";
 
     public override void Load()
     {
@@ -24,7 +24,7 @@ public class Plugin : BasePlugin
         Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<MonstersRunner>();
 
         var harmony = new Harmony(Guid);
-        foreach (var t in new[] { typeof(SpawnPatches), typeof(NetworkPatches), typeof(HopDriver), typeof(SnailTrail), typeof(FrogMotion), typeof(Upright), typeof(UrchinSpines), typeof(SporecapBurst) })
+        foreach (var t in new[] { typeof(SpawnPatches), typeof(NetworkPatches), typeof(HopDriver), typeof(SnailTrail), typeof(FrogMotion), typeof(Upright), typeof(UrchinSpines), typeof(SporecapBurst), typeof(SporeCloud) })
         {
             ModLog.Step($"Load: patching {t.Name}");
             try

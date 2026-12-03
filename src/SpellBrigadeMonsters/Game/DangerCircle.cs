@@ -14,14 +14,15 @@ using UnityEngine;
 internal static class DangerCircle
 {
     private static CircleDangerIndicator? _prefab;
-    private static bool _searched, _listed;
+    private static bool _searched, _listed, _gaveUp;
     public static int Shown { get; private set; }
     public static string Source { get; private set; } = "not searched";
 
     private static CircleDangerIndicator? Prefab()
     {
         if (_prefab != null && !_prefab.WasCollected) return _prefab;
-        if (_searched && Time.frameCount % 600 != 0) return null; // retry now and then (prefab lists load late)
+        if (_gaveUp) return null;
+        if (_searched && Time.frameCount % 600 != 0) return null; // retry now and then until the prefab lists exist
         _searched = true;
         try
         {
@@ -31,6 +32,10 @@ internal static class DangerCircle
             var lists = nm != null ? nm.NetworkConfig?.Prefabs?.NetworkPrefabsLists : null;
             CircleDangerIndicator? dive = null;
             string diveSource = "";
+            // the level-wide asset searches below walk every loaded object (~4 ms): only once, after the network
+            // prefab lists are there; if the circle is still not found then, the mod keeps its own ring
+            if (lists == null) return null;
+            _gaveUp = true;
             if (lists != null)
                 foreach (var list in lists)
                 {
