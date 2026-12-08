@@ -99,6 +99,7 @@ internal static class Sounds
         var inst = FMODUnity.RuntimeManager.CreateInstance(path);
         inst.set3DAttributes(FMODUnity.RuntimeUtils.To3DAttributes(pos));
         inst.setVolume(volume);
+        inst.setPitch(UnityEngine.Random.Range(0.94f, 1.06f)); // the same sound many times in a row never sounds stamped
         inst.start();
         inst.release();
     }

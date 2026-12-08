@@ -3,6 +3,7 @@
 ## 0.1.5
 
 - A Sporecap bursting near you now gives the camera a short shake, like the game's own heavy hits. New setting [Feel] ScreenShake (0 = off).
+- The borrowed sounds now vary slightly in pitch, so the same sound many times in a row does not sound stamped.
 
 ## 0.1.4
 
