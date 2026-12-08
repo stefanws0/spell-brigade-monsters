@@ -167,6 +167,19 @@ internal static class MonsterFactory
             nav!.navigatorPrefab = navCopy;
         }
 
+        try
+        {
+            var hv = go.GetComponentInChildren<HitEffectVisualizer>(true);
+            if (hv == null) ModLog.Info($"{def.Name}: no hit effect component on the donor.");
+            else
+                ModLog.Info($"{def.Name}: hit effect on '{(hv.visualTransform != null ? hv.visualTransform.name : "none")}', squash {hv.scaleAmount:0.##} for {hv.scaleDuration:0.##} s, " +
+                            $"{(hv.flashableRenderers != null ? hv.flashableRenderers.Count : 0)} flashing renderer(s), points at our model: {hv.visualTransform == visual}.");
+        }
+        catch (Exception ex)
+        {
+            ModLog.Info($"{def.Name}: hit effect probe failed: {ex.Message}");
+        }
+
         var no = go.GetComponent<NetworkObject>();
         no.GlobalObjectIdHash = def.PrefabHash; // re-checked against the game's prefabs in Register
         ModLog.Info($"{def.Name} (EnemyType {def.EnemyType}) built from {donor.name}: base HP {stats.MaxHealth:0}, contact damage {stats.ContactDamage:0}, " +
