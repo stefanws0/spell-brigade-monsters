@@ -240,6 +240,7 @@ internal static class SporecapBurst
 
             Bursts++;
             Sounds.Play(Sounds.Kind.SporeBurst, at);
+            Shake.Play(at, 0.16f, 25f, 0.14f);
             if (Bursts <= 3) ModLog.Info($"Sporecap burst {Bursts} at {at}.");
         }
         catch (Exception e)

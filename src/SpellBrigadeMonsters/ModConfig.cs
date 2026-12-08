@@ -49,6 +49,7 @@ internal static class ModConfig
     public static ConfigEntry<int> LeaplingPackSize = null!;
     public static ConfigEntry<bool> Sounds = null!;
     public static ConfigEntry<float> SoundVolume = null!;
+    public static ConfigEntry<float> ScreenShake = null!;
     public static ConfigEntry<string> SoundCharge = null!;
     public static ConfigEntry<string> SoundLeap = null!;
     public static ConfigEntry<string> SoundLand = null!;
@@ -99,6 +100,8 @@ internal static class ModConfig
             new ConfigDescription("Starts its wind-up when a player is this close (m). Host only.", new AcceptableValueRange<float>(0.5f, 8f)));
         BurstDamageMultiplier = cfg.Bind("Sporecap", "BurstDamageMultiplier", 1f,
             new ConfigDescription("Blast damage on players as a multiple of the exploding tick's.", new AcceptableValueRange<float>(0f, 10f)));
+        ScreenShake = cfg.Bind("Feel", "ScreenShake", 1f,
+            new ConfigDescription("Strength of the short camera shake when a Sporecap bursts near you (0 = off; the game's own screen-shake setting also applies).", new AcceptableValueRange<float>(0f, 3f)));
         const string how = " One of the game's own sounds: words from its event name, or a full event:/ path. Empty = silent.";
         Sounds = cfg.Bind("Sound", "Enabled", true, "The new monsters' attacks make sound (borrowed from the game's own sounds).");
         SoundVolume = cfg.Bind("Sound", "Volume", 0.7f,

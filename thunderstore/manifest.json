@@ -1,6 +1,6 @@
 {
   "name": "Monsters",
-  "version_number": "0.1.4",
+  "version_number": "0.1.5",
   "website_url": "https://github.com/stefanws0/spell-brigade-monsters",
   "description": "Four new horde enemies: the leaping Leapling frog pack, the bursting Sporecap, the cluster-spiked Spine Urchin and the armoured Shellsnail.",
   "dependencies": [

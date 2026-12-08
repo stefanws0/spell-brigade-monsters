@@ -532,6 +532,7 @@ internal static class KitSelfTest
             ClearEnemies();
             foreach (var x in WaitReal(0.5f)) yield return x;
             int wind0 = SporecapBurst.WindUps, bursts0 = SporecapBurst.Bursts, clouds0 = SporeCloud.Bursts;
+            int shakes0 = Shake.Count;
             float yaw = OpenYaw(me.position, 60f, 6f);
             var before = Existing();
             SpawnTough(me.position, (Monsters.Sporecap, yaw, 6f));
@@ -551,6 +552,7 @@ internal static class KitSelfTest
             yield return null;
             Capture("sporecap-burst-blast");
             Check(SporecapBurst.Bursts > bursts0, $"it bursts ({SporecapBurst.Bursts - bursts0})");
+            Check(Shake.Count > shakes0 || ModConfig.ScreenShake.Value <= 0f, $"the burst shakes the camera ({Shake.Count - shakes0})");
             float burstAt = Time.realtimeSinceStartup;
             until = burstAt + 3f;
             yield return (Func<bool>)(() => SporeCloud.Bursts > clouds0 || Time.realtimeSinceStartup > until);

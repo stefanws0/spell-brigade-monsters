@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- A Sporecap bursting near you now gives the camera a short shake, like the game's own heavy hits. New setting [Feel] ScreenShake (0 = off).
+
 ## 0.1.4
 
 - The new monsters' attacks now make sound, borrowed from the game's own effects: a Leapling charging up, taking off and landing, a Sporecap swelling and bursting, and an Urchin's spine splitting. A whole pack at once plays as one sound.
