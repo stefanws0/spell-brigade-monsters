@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- The new monsters' attacks now make sound, borrowed from the game's own effects: a Leapling charging up, taking off and landing, a Sporecap swelling and bursting, and an Urchin's spine splitting. A whole pack at once plays as one sound.
+- New [Sound] settings: on/off, volume, and which game sound each attack uses.
+
 ## 0.1.3
 
 - Smoother on slower PCs: the mod no longer searches the whole level during a run. It reads the game's own player and enemy lists, notices spore clouds as they appear, and looks up the landing-warning circle only once.

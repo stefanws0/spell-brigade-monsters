@@ -30,6 +30,7 @@ public class MonstersRunner : MonoBehaviour
 
         try
         {
+            Sounds.Tick(Time.unscaledTime);
             ShaderClock.Tick();
             LeapNet.EnsureHandler();
             HopDriver.Tick();

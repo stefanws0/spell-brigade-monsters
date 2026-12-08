@@ -191,6 +191,7 @@ internal static class SporecapBurst
         c.Start = Time.time;
         c.End = c.Start + _windup;
         WindUps++;
+        Sounds.Play(Sounds.Kind.SporeWindup, c.Nav.transform.position);
         // the game's own warning: the blast's reach on the ground for the wind-up
         DangerCircle.Show(c.Nav.transform.position, _radius, _windup, "Sporecap_BurstWarning");
         if (WindUps <= 3) ModLog.Info($"Sporecap winds up to burst ({_windup:0.00} s, blast radius {_radius:0.0} m).");
@@ -238,6 +239,7 @@ internal static class SporecapBurst
             }
 
             Bursts++;
+            Sounds.Play(Sounds.Kind.SporeBurst, at);
             if (Bursts <= 3) ModLog.Info($"Sporecap burst {Bursts} at {at}.");
         }
         catch (Exception e)

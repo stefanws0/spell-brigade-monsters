@@ -406,6 +406,7 @@ internal static class UrchinSpines
         }
 
         Fx.Spawn("Urchin_SplitPop", Fx.Transparent("ring", Fx.RingTex), new Vector3(at.x, at.y - 0.6f, at.z), new Color(1f, 0.45f, 0.8f, 1f), 0.3f, 0.5f, 2.6f, fadeIn: 0.02f, fadeOut: 0.18f);
+        Sounds.Play(Sounds.Kind.UrchinSplit, at);
         ModLog.InfoOnce("urchin-split", $"Urchin: first cluster spike split into {n} at {at}.");
     }
 

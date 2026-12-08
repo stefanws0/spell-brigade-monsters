@@ -47,6 +47,14 @@ internal static class ModConfig
     public static ConfigEntry<int> UrchinShards = null!;
     public static ConfigEntry<float> UrchinSplitAfter = null!;
     public static ConfigEntry<int> LeaplingPackSize = null!;
+    public static ConfigEntry<bool> Sounds = null!;
+    public static ConfigEntry<float> SoundVolume = null!;
+    public static ConfigEntry<string> SoundCharge = null!;
+    public static ConfigEntry<string> SoundLeap = null!;
+    public static ConfigEntry<string> SoundLand = null!;
+    public static ConfigEntry<string> SoundSporeWindup = null!;
+    public static ConfigEntry<string> SoundSporeBurst = null!;
+    public static ConfigEntry<string> SoundUrchinSplit = null!;
     public static ConfigEntry<bool> DebugHotkey = null!;
     public static ConfigEntry<bool> TrailEnabled = null!;
     public static ConfigEntry<float> TrailSeconds = null!;
@@ -91,6 +99,16 @@ internal static class ModConfig
             new ConfigDescription("Starts its wind-up when a player is this close (m). Host only.", new AcceptableValueRange<float>(0.5f, 8f)));
         BurstDamageMultiplier = cfg.Bind("Sporecap", "BurstDamageMultiplier", 1f,
             new ConfigDescription("Blast damage on players as a multiple of the exploding tick's.", new AcceptableValueRange<float>(0f, 10f)));
+        const string how = " One of the game's own sounds: words from its event name, or a full event:/ path. Empty = silent.";
+        Sounds = cfg.Bind("Sound", "Enabled", true, "The new monsters' attacks make sound (borrowed from the game's own sounds).");
+        SoundVolume = cfg.Bind("Sound", "Volume", 0.7f,
+            new ConfigDescription("Volume of these sounds (1 = as loud as the game plays that sound).", new AcceptableValueRange<float>(0f, 1f)));
+        SoundCharge = cfg.Bind("Sound", "LeaplingCharge", "event:/Enemies/Mole/SFX_Mole_ChargeAnticipation", "A Leapling charging up its leap." + how);
+        SoundLeap = cfg.Bind("Sound", "LeaplingLeap", "event:/Enemies/BounceEvent/SFX_BounceEvent_Jump", "A Leapling taking off." + how);
+        SoundLand = cfg.Bind("Sound", "LeaplingLanding", "event:/Enemies/BounceEvent/SFX_BounceEvent_Impact", "A Leapling landing." + how);
+        SoundSporeWindup = cfg.Bind("Sound", "SporecapWindUp", "event:/Enemies/ExplodingTick/SFX_ExplodingTick_Windup", "A Sporecap swelling up before it bursts." + how);
+        SoundSporeBurst = cfg.Bind("Sound", "SporecapBurst", "event:/Enemies/StinkBug/SFX_StinkBug_Explode", "A Sporecap bursting." + how);
+        SoundUrchinSplit = cfg.Bind("Sound", "UrchinSplit", "event:/Environment/SFX_FrozenAncients_Breakable_IceCrystal", "An Urchin's big spine splitting into small ones." + how);
         DebugHotkey = cfg.Bind("Debug", "Hotkey", false,
             "For testing: Ctrl+Shift+M spawns one of each monster (a Leapling pack) a few metres from you (host only).");
     }

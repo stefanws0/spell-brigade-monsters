@@ -318,6 +318,7 @@ internal static class FrogMotion
                     // the payoff: a dust ring bursts out where it lands
                     f.DustDone = true;
                     ClearWarnings(f); // landed: the warning and shadow go now, however long the leap took
+                    Sounds.Play(Sounds.Kind.Land, f.To);
                     Fx.Spawn("Leapling_LandingDust", Fx.Transparent("dust", Fx.RingTex), f.To, new Color(0.96f, 0.88f, 0.74f, 0.9f),
                         0.45f, 0.5f * f.Visual.localScale.x, 2.4f * f.Visual.localScale.x, fadeIn: 0.02f, fadeOut: 0.3f);
                 }
@@ -629,6 +630,7 @@ internal static class FrogMotion
     {
         f.Pending = false;
         f.Playing = true;
+        Sounds.Play(Sounds.Kind.Leap, f.From);
         f.From = f.Visual.position;
         f.To += lift;
         var dir = f.To - f.From;
@@ -654,6 +656,7 @@ internal static class FrogMotion
             _traceNext = false;
             _traceFrog = f;
         }
+        Sounds.Play(Sounds.Kind.Charge, f.From);
         if (++_seen <= 3) ModLog.Info($"Leap seen {_seen}: charge-up starts, {dir.magnitude:0.0} m to the landing spot.");
     }
 
